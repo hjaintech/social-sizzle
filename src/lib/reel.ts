@@ -17,15 +17,35 @@ const WIDE = 1.15
 
 export const isWide = (p: Pick<Photo, 'width' | 'height'>) => p.width / p.height > WIDE
 
+/** The key of a split shot, for the user's "show these one at a time". */
+export const pairKey = (a: string, b: string) => `${a}+${b}`
+
+/** Below this share of the subject kept in a half, the photo is better shown whole on its own. */
+const HALF_KEPT = 0.85
+
 /**
- * Cuts the chapters into shots. With `pairWide`, two wide photos next to each
- * other in the same chapter share a shot. The opening shot (it carries the
- * title) and the closing shot always stand alone.
+ * Whether two wide photos look better sharing a split shot than one at a time.
+ * On its own, a wide photo in 9:16 sits small on a blurred fill. Paired, each
+ * fills a 9:8 half, which only helps if the half keeps its subject and the two
+ * sit well together (one very dark beside one very bright reads as a mistake).
  */
-export function reelShots(chapters: Chapter[], byId: Map<string, Photo>, pairWide: boolean): Shot[] {
+export function pairsWell(a: Photo, b: Photo): boolean {
+  if (!isWide(a) || !isWide(b)) return false
+  if (Math.abs(a.f.brightness - b.f.brightness) > 0.3) return false
+  return [a, b].every((p) => frame(p, HALF_ASPECT).kept >= HALF_KEPT)
+}
+
+/**
+ * Cuts the chapters into shots. The app decides: two neighbouring photos in a
+ * chapter share a shot when pairsWell says so, unless the user asked to see
+ * that pair one at a time (`apart`). The opening shot (it carries the title)
+ * and the closing shot always stand alone.
+ */
+export function reelShots(chapters: Chapter[], byId: Map<string, Photo>, apart: string[] = []): Shot[] {
   const all = chapters.flatMap((c) => c.photoIds)
   const first = all[0]
   const last = all[all.length - 1]
+  const no = new Set(apart)
   const shots: Shot[] = []
   for (const c of chapters) {
     let i = 0
@@ -34,7 +54,7 @@ export function reelShots(chapters: Chapter[], byId: Map<string, Photo>, pairWid
       const b = c.photoIds[i + 1]
       const pa = byId.get(a)
       const pb = b ? byId.get(b) : undefined
-      if (pairWide && pa && pb && isWide(pa) && isWide(pb) && a !== first && b !== last) {
+      if (pa && pb && a !== first && b !== last && !no.has(pairKey(a, b)) && pairsWell(pa, pb)) {
         shots.push([a, b])
         i += 2
       } else {

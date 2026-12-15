@@ -8,7 +8,8 @@ import { curate } from './lib/curate'
 import { detectMoment, momentTitle, questionsFor } from './lib/moment'
 import { loadPlaceNames } from './lib/places'
 import { buildPlan, framesOf } from './lib/story'
-import { suggestTrack, type MusicChoice } from './lib/music'
+import { type MusicChoice } from './lib/music'
+import { rankMusic } from './lib/musicPick'
 import Dump from './screens/Dump'
 import Picks from './screens/Picks'
 import Details from './screens/Details'
@@ -39,8 +40,8 @@ export interface Edit {
   hero: string
   heroes: string[]
   square: boolean
-  /** reel: stack two wide photos in one split shot */
-  pairWide: boolean
+  /** reel: split shots the user asked to see one photo at a time (pairKey) */
+  apart: string[]
   /** reel: what plays under it */
   music: MusicChoice
 }
@@ -292,7 +293,7 @@ export default function App() {
   function toChoose() {
     if (!curation || !moment) return
     const plan = buildPlan(photos, curation, moment)
-    setEdit({ chapters: plan.chapters, slides: plan.slides, hero: plan.heroes[0], heroes: plan.heroes, square: false, pairWide: edit?.pairWide ?? true, music: edit?.music ?? { kind: 'track', id: suggestTrack(moment.kind) } })
+    setEdit({ chapters: plan.chapters, slides: plan.slides, hero: plan.heroes[0], heroes: plan.heroes, square: false, apart: edit?.apart ?? [], music: edit?.music ?? rankMusic(moment, curation.keptIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p), 1)[0]?.choice ?? { kind: 'none' } })
     setStep('choose')
   }
 
@@ -367,7 +368,7 @@ export default function App() {
     )
   }
   if (step === 'arrange') {
-    return <Arrange format={format} edit={edit} title={title} frames={frames} byId={byId} heroes={edit.heroes} onEdit={setEdit} onNext={() => setStep('finish')} onBack={back} onHome={home} />
+    return <Arrange format={format} edit={edit} title={title} frames={frames} byId={byId} heroes={edit.heroes} moment={moment} onEdit={setEdit} onNext={() => setStep('finish')} onBack={back} onHome={home} />
   }
   return (
     <Finish

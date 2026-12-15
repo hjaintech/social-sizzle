@@ -1,4 +1,5 @@
 import type { Kind } from '../types'
+import { LIBRARY, creditLine } from './library'
 
 /**
  * Music for reels, written in code and rendered on the device.
@@ -30,7 +31,11 @@ export const TRACKS: Track[] = [
 ]
 
 /** What the reel plays: nothing, a built-in track, or a file the user picked. */
-export type MusicChoice = { kind: 'none' } | { kind: 'track'; id: TrackId } | { kind: 'file'; name: string; file: Blob }
+export type MusicChoice =
+  | { kind: 'none' }
+  | { kind: 'track'; id: TrackId }
+  | { kind: 'library'; id: string }
+  | { kind: 'file'; name: string; file: Blob }
 
 /** A first pick that fits the set. The user can change it. */
 export function suggestTrack(kind: Kind | null): TrackId {
@@ -43,6 +48,7 @@ export function suggestTrack(kind: Kind | null): TrackId {
 export function musicLabel(m: MusicChoice): string {
   if (m.kind === 'none') return 'no music'
   if (m.kind === 'file') return m.name
+  if (m.kind === 'library') return LIBRARY.find((t) => t.id === m.id)?.title ?? 'music'
   return TRACKS.find((t) => t.id === m.id)?.name ?? 'music'
 }
 
@@ -316,8 +322,48 @@ export async function renderFile(file: Blob, ms: number): Promise<AudioBuffer> {
   return hit
 }
 
-/** The audio for a reel of `ms`, or null for no music. */
-export function reelAudio(m: MusicChoice, ms: number): Promise<AudioBuffer | null> {
-  if (m.kind === 'none') return Promise.resolve(null)
-  return m.kind === 'track' ? renderTrack(m.id, ms) : renderFile(m.file, ms)
+/** Same choice, same sound: a key for caches and effects. */
+export function musicKey(m: MusicChoice): string {
+  if (m.kind === 'none') return 'none'
+  if (m.kind === 'file') return 'file:' + m.name + ':' + m.file.size
+  return m.kind + ':' + m.id
+}
+
+/** The credit the music's licence asks for, if any. */
+export function musicCredit(m: MusicChoice): string {
+  if (m.kind !== 'library') return ''
+  const t = LIBRARY.find((x) => x.id === m.id)
+  return t ? creditLine(t) : ''
+}
+
+/**
+ * The audio for a reel or story of `ms`, or null for no music. A library
+ * track's file is fetched by the caller (`loadLibrary`), since this folder
+ * makes no requests of its own.
+ */
+export async function reelAudio(m: MusicChoice, ms: number, loadLibrary?: (id: string) => Promise<Blob>): Promise<AudioBuffer | null> {
+  if (m.kind === 'none') return null
+  if (m.kind === 'track') return renderTrack(m.id, ms)
+  if (m.kind === 'file') return renderFile(m.file, ms)
+  if (!loadLibrary) return null
+  return renderFile(await loadLibrary(m.id), ms)
+}
+
+/** `ms` of `buffer` from `fromMs`, with short fades, for one story frame. */
+export function sliceAudio(buffer: AudioBuffer, fromMs: number, ms: number): AudioBuffer {
+  const sr = buffer.sampleRate
+  const start = Math.min(buffer.length, Math.round((fromMs / 1000) * sr))
+  const length = Math.max(1, Math.round((ms / 1000) * sr))
+  const out = new AudioBuffer({ length, sampleRate: sr, numberOfChannels: buffer.numberOfChannels })
+  const fade = Math.round(0.04 * sr)
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const src = buffer.getChannelData(c).subarray(start, start + length)
+    const dst = out.getChannelData(c)
+    dst.set(src)
+    for (let i = 0; i < fade && i < length; i++) {
+      dst[i] *= i / fade
+      dst[length - 1 - i] *= i / fade
+    }
+  }
+  return out
 }

@@ -91,10 +91,24 @@ export interface Overlay {
   title?: string
   /** white sticker, bottom left, for place names and question boxes */
   sticker?: string
+  /** small line at the top, for the music credit a licence asks for */
+  credit?: string
 }
 
 export function drawOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, o: Overlay) {
   const u = w / 1080
+  if (o.credit) {
+    // below where Instagram draws its progress bar and account name
+    ctx.font = `600 ${24 * u}px ${FONT}`
+    const tw = Math.min(ctx.measureText(o.credit).width, w - 120 * u)
+    roundRect(ctx, 40 * u, 200 * u, tw + 40 * u, 48 * u, 24 * u)
+    ctx.fillStyle = 'rgba(23, 19, 28, 0.62)'
+    ctx.fill()
+    ctx.fillStyle = '#ffffff'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(o.credit, 60 * u, 224 * u, tw)
+  }
   if (o.title) {
     const bandH = 150 * u
     ctx.fillStyle = INK
@@ -187,6 +201,8 @@ const FADE_MS = 320
 export interface ReelPiece {
   img: HTMLImageElement
   framing: Framing
+  /** hold still: a finished frame (a story frame with its stickers) must not be cropped by a move */
+  still?: boolean
 }
 
 /**
@@ -196,7 +212,7 @@ export interface ReelPiece {
 function drawShot(ctx: CanvasRenderingContext2D, shot: ReelPiece[], index: number, at: number, len: number, w: number, h: number) {
   const p = Math.max(0, Math.min(1, at / len))
   if (shot.length === 1) {
-    const zoom = index % 2 === 0 ? 1 + 0.08 * p : 1.08 - 0.08 * p
+    const zoom = shot[0].still ? 1 : index % 2 === 0 ? 1 + 0.08 * p : 1.08 - 0.08 * p
     drawFramed(ctx, shot[0].img, shot[0].framing, 0, 0, w, h, zoom)
     return
   }
@@ -284,7 +300,7 @@ export interface ReelFile {
  * before the first await.
  */
 export async function recordReel(
-  shots: Array<Array<{ url: string; framing: Framing }>>,
+  shots: Array<Array<{ url: string; framing: Framing; still?: boolean }>>,
   tl: Timeline,
   title: string,
   audio: Promise<AudioBuffer | null>,
@@ -312,12 +328,12 @@ export async function recordReel(
   return recordLive(shots, tl, title, audio, onProgress, audioContext, lines)
 }
 
-function loadPieces(shots: Array<Array<{ url: string; framing: Framing }>>): Promise<ReelPiece[][]> {
-  return Promise.all(shots.map((s) => Promise.all(s.map(async (p) => ({ img: await loadImage(p.url), framing: p.framing })))))
+function loadPieces(shots: Array<Array<{ url: string; framing: Framing; still?: boolean }>>): Promise<ReelPiece[][]> {
+  return Promise.all(shots.map((s) => Promise.all(s.map(async (p) => ({ img: await loadImage(p.url), framing: p.framing, still: p.still })))))
 }
 
 async function recordLive(
-  shots: Array<Array<{ url: string; framing: Framing }>>,
+  shots: Array<Array<{ url: string; framing: Framing; still?: boolean }>>,
   tl: Timeline,
   title: string,
   audio: Promise<AudioBuffer | null>,
