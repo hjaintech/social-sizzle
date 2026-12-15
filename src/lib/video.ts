@@ -7,8 +7,8 @@ import { measure } from './analyze'
  * works as before, plus a `clip` with the short segment the reel plays.
  */
 
-/** Longest stretch of one clip used in a reel. On the 500 ms beat. */
-export const CLIP_MAX_MS = 3000
+/** How much of one clip a reel keeps: 10 s, or the whole clip when shorter (Harshit, 2026-12-15). On the 500 ms beat. */
+export const CLIP_MAX_MS = 10_000
 /** Shorter than this, a clip is not worth a shot of its own. */
 const CLIP_MIN_MS = 1000
 /** Frames looked at per clip, to choose the stretch and the poster. */

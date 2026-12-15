@@ -63,7 +63,7 @@ export default function Choose(props: { edit: Edit; frames: number; byId: Map<st
             </span>,
           ),
         )}
-        {option('story', 'Story', `${props.frames} frame${props.frames > 1 ? 's' : ''} with stickers.`, mini(shots[1] ?? shots[0], 40, 71))}
+        {option('story', 'Story', `${props.frames} frame${props.frames > 1 ? 's' : ''}.`, mini(shots[1] ?? shots[0], 40, 71))}
         {option(
           'carousel',
           'Seamless carousel',

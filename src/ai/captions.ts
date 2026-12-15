@@ -48,13 +48,14 @@ export function placeTokens(m: Moment) {
   return { tokens, places: names.length, area: tokens.has('{AREA}') }
 }
 
-/** Puts place names back and drops stray emoji and hashtags. Text with an unknown token, or too long, comes back empty. */
-export function finish(s: string, tokens: Map<string, string>, max: number, keepLines: boolean): string {
+/** Puts place names back and drops hashtags, and emoji unless asked to keep them (captions keep theirs). Text with an unknown token, or too long, comes back empty. */
+export function finish(s: string, tokens: Map<string, string>, max: number, keepLines: boolean, emoji = false): string {
   let out = s
   for (const [t, name] of tokens) out = out.split(t).join(name)
   // a token it made up would leave a hole in the sentence: drop the whole text
   if (/\{[A-Za-z0-9_ ]+\}/.test(out)) return ''
-  out = out.replace(EMOJI, '').replace(/(^|\s)#\w+/g, '$1')
+  if (!emoji) out = out.replace(EMOJI, '')
+  out = out.replace(/(^|\s)#\w+/g, '$1')
   out = keepLines
     ? out
         .split('\n')
@@ -107,7 +108,7 @@ export async function writeWordsWithAI(m: Moment, voice: Voice, opts: { caption:
     signal,
   )
   if (out.refused) throw new Error('The AI declined to write for these photos.')
-  const caption = opts.caption && typeof out.caption === 'string' ? finish(out.caption, tokens, 600, voice === 'guide') : ''
+  const caption = opts.caption && typeof out.caption === 'string' ? finish(out.caption, tokens, 600, voice === 'guide', true) : ''
   if (opts.caption && !caption) throw new Error('The AI caption did not come out right. The written one still stands.')
   const given = Array.isArray(out.lines) ? out.lines : []
   const lines = opts.forLines.map((_, i) => (typeof given[i] === 'string' ? finish(given[i] as string, tokens, LINE_MAX, false).replace(/[.]+$/, '') : ''))
