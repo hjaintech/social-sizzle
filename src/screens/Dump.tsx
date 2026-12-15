@@ -11,6 +11,7 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
   const [over, setOver] = useState(false)
   const [help, setHelp] = useState(false)
   const { photos } = props
+  const empty = !photos.length && !progress
 
   async function add(files: File[]) {
     if (!files.length || progress) return
@@ -58,7 +59,7 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
       </h1>
 
       <section
-        className={`card drop${over ? ' over' : ''}`}
+        className={`card drop${over ? ' over' : ''}${photos.length ? '' : ' empty'}`}
         onDragOver={(e) => {
           e.preventDefault()
           setOver(true)
@@ -80,16 +81,16 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
                 Clear
               </button>
             </div>
-            <div className="grid" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', width: '100%' }}>
-              {photos.slice(0, photos.length > 10 ? 9 : 10).map((p) => (
+            <div className="grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', width: '100%' }}>
+              {photos.slice(0, photos.length > 16 ? 15 : 16).map((p) => (
                 <Thumb key={p.id} photo={p} />
               ))}
-              {photos.length > 10 && <div className="more">+{photos.length - 9}</div>}
+              {photos.length > 16 && <div className="more">+{photos.length - 15}</div>}
             </div>
           </>
         )}
         {progress ? (
-          <div className="stack" style={{ width: '100%' }}>
+          <div className="stack" style={{ width: '100%', margin: 'auto 0', padding: photos.length ? 0 : 24 }}>
             <div className="small">
               Reading… {progress.done}/{progress.total}
             </div>
@@ -97,9 +98,20 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
               <div style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
             </div>
           </div>
+        ) : empty ? (
+          <button className="drop-hit" onClick={() => input.current?.click()}>
+            <span className="drop-icon" aria-hidden="true">
+              <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#17131c" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="5" width="18" height="14" rx="3" />
+                <circle cx="9" cy="10" r="1.6" />
+                <path d="M21 16l-5-5-8 8" />
+              </svg>
+            </span>
+            <span className="drop-label">Choose photos and videos</span>
+          </button>
         ) : (
-          <button className="btn butter" onClick={() => input.current?.click()}>
-            {photos.length ? 'Add more' : 'Choose photos and videos'}
+          <button className="btn butter" style={{ marginTop: 'auto' }} onClick={() => input.current?.click()}>
+            Add more
           </button>
         )}
         <input
