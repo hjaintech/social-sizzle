@@ -34,14 +34,14 @@ Copy `.env.example` to `.env.local` and set `ANTHROPIC_API_KEY`. The dev server 
   - `exif.ts` reads capture time and GPS from JPEGs.
   - `analyze.ts` measures each photo (difference hash, sharpness, brightness, colorfulness).
   - `curate.ts` groups lookalikes and picks the best shots.
-  - `places.ts` names places offline, so no location leaves the device. A short hand-picked list is built in; the full list (`placesData.ts`, about 29,000 places: every GeoNames place in India and every town of 15,000+ elsewhere, about 310 KB gzipped) is its own chunk and loads only when a photo has a location. Regenerate it with `npm run build:places`.
+  - `places.ts` names places offline, so naming works with no network and no AI. A short hand-picked list is built in; the full list (`placesData.ts`, about 29,000 places: every GeoNames place in India and every town of 15,000+ elsewhere, about 310 KB gzipped) is its own chunk and loads only when a photo has a location. Regenerate it with `npm run build:places`.
   - `moment.ts` makes a first guess at the kind from time and place, reads the place and time, and supplies the questions for each kind.
   - `story.ts` turns kept photos into chapters, then into shots, frames, slides and a hero.
   - `caption.ts` writes captions from the moment's fields only. It never invents a detail.
   - `render.ts` exports stills and records the reel.
   - `sample.ts` draws the sample sets.
 - `server/ai/`: the app-wide AI, run by the same server that serves the app (a Vite plugin, for both `npm run dev` and `npm run preview`). The Anthropic key is read from `ANTHROPIC_API_KEY` in `.env.local` and never reaches the browser. Each AI feature is one route with a fixed prompt (`details.ts` uses Claude Sonnet 5.5), so the endpoint cannot be used for anything else; each visitor gets 60 AI requests an hour. To add a feature, add a route to `ROUTES` in `server/ai/index.ts` and call it from the browser with `callAI` in `src/ai/client.ts`.
-- `src/ai/`: the browser side. `client.ts` asks whether AI is on and calls a route. `detailsGuess.ts` sends up to 8 small previews (no location, no full-size photos) and the time span, and pre-fills the details screen. Each answer is marked as a guess and never overrides one the user gave. Without a key the app works as before, with the on-device first guess.
+- `src/ai/`: the browser side. `client.ts` asks whether AI is on and calls a route. `detailsGuess.ts` sends up to 8 small previews (no location, no full-size photos) and the time span, and pre-fills the details screen. Each answer is marked as a guess and never overrides one the user gave. `places.ts` sends each stop's GPS point (rounded to about 10 m), the town the offline list found and two small previews per stop, and the AI names the stop more precisely ("Pangong Lake", "Fort Kochi"). This is the only route that receives a location. The names are marked as a guess on the details screen; a typed place replaces them, and if the call fails the offline names stand. Without a key the app works as before, with the on-device first guess.
 - `src/screens/`: one file per screen.
 - `src/brand.ts`: the app's name, in one place.
 

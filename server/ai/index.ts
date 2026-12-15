@@ -3,6 +3,7 @@ import { loadEnv, type Connect, type Plugin } from 'vite'
 import { captions } from './captions'
 import { chapters } from './chapters'
 import { details } from './details'
+import { places } from './places'
 import { upright } from './upright'
 import { BadRequest, type AiRoute, type AnthropicClient } from './types'
 
@@ -18,7 +19,7 @@ import { BadRequest, type AiRoute, type AnthropicClient } from './types'
  * The browser side calls it with callAI('<route>', body) from src/ai/client.ts.
  */
 
-const ROUTES: Record<string, AiRoute> = { captions, chapters, details, upright }
+const ROUTES: Record<string, AiRoute> = { captions, chapters, details, places, upright }
 
 /** Largest request body accepted, in bytes. Eight 360px previews fit well inside. */
 const MAX_BODY = 2_000_000

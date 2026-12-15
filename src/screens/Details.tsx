@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Kind, Moment, Voice } from '../types'
 import type { AiField, AiGuessState, KindBy } from '../App'
-import { KIND_LABEL, KINDS, dayCount, questionsFor, whenSub, whenText, whereText } from '../lib/moment'
+import { KIND_LABEL, KINDS, dayCount, placeNames, questionsFor, whenSub, whenText, whereText } from '../lib/moment'
 import { AiWait, Chip, Cta, Shell } from '../ui'
 
 const stroke = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: '#17131c', strokeWidth: 2.5, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
@@ -54,6 +54,9 @@ export default function Details(props: {
   const waiting = (f: AiField) => props.aiWaiting.has(f)
   // no location in the photos and the AI is still reading them: say so rather than show an empty field
   const placeWait = waiting('place') && !typedPlace.trim()
+  // stops named by the AI from the map and the photos, still a guess until changed
+  const mapWait = waiting('map') && !typedPlace.trim() && !guessed('map')
+  const mapNote = `${placeNames(m).length > 1 ? `${where.sub}. ` : ''}A guess from the map and your photos. Tap to change.`
   const aiPlace = guessed('place') ? (m.places.find((p) => p.name)?.name ?? '') : ''
   // a venue the AI read off the photos lands in the place field, ready to edit
   useEffect(() => {
@@ -161,8 +164,10 @@ export default function Details(props: {
             <b>{where.main || 'Where was this?'}</b>
             {placeWait ? (
               <AiWait>Looking for the place in your photos...</AiWait>
+            ) : mapWait ? (
+              <AiWait>Naming the spots on the map...</AiWait>
             ) : (
-            <span className="small">{where.main ? (guessed('place') ? 'Read from your photos. Tap to change.' : typedPlace.trim() ? 'Typed by you' : where.sub) : m.located ? 'These spots are not on my map yet' : 'No location in these photos'}</span>
+            <span className="small">{where.main ? (guessed('place') ? 'Read from your photos. Tap to change.' : typedPlace.trim() ? 'Typed by you' : guessed('map') ? mapNote : where.sub) : m.located ? 'These spots are not on my map yet' : 'No location in these photos'}</span>
             )}
           </span>
           <Pencil />

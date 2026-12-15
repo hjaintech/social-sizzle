@@ -3,6 +3,7 @@ import type { Chapter, Curation, Format, Kind, Moment, Photo, Turn, TurnBy } fro
 import { aiEnabled, aiErrorText } from './ai/client'
 import { guessDetailsWithAI } from './ai/detailsGuess'
 import { checkUprightWithAI } from './ai/upright'
+import { namePlacesWithAI, renamed } from './ai/places'
 import { turnOf, turnPhoto } from './lib/ingest'
 import { curate } from './lib/curate'
 import { detectMoment, momentTitle, questionsFor } from './lib/moment'
@@ -31,7 +32,8 @@ export interface AiGuessState {
 const AI_IDLE: AiGuessState = { status: 'idle', reason: '', error: '' }
 
 /** Details-screen answers the AI can pre-fill. Once the user changes one, it is theirs. */
-export type AiField = 'place' | 'who' | 'highlight'
+/** 'map' is the stops named by the AI from their GPS point and photos; typing a place replaces them. */
+export type AiField = 'place' | 'map' | 'who' | 'highlight'
 
 /** What the user can still change after the plan is built. */
 export interface Edit {
@@ -67,6 +69,8 @@ export default function App() {
     void aiEnabled().then(setAiOn)
   }, [])
   const [ai, setAi] = useState<AiGuessState>(AI_IDLE)
+  /** the AI is naming the stops from their GPS points */
+  const [mapWorking, setMapWorking] = useState(false)
   const aiRun = useRef<AbortController | null>(null)
   /** answers currently showing the AI's guess */
   const [aiFilled, setAiFilled] = useState<Set<AiField>>(new Set())
@@ -145,7 +149,7 @@ export default function App() {
     if (prev && next.places !== prev.places) mine.push('place')
     if (mine.length) {
       mine.forEach((f) => touched.current.add(f))
-      setAiFilled((s) => new Set([...s].filter((f) => !mine.includes(f))))
+      setAiFilled((s) => new Set([...s].filter((f) => !mine.includes(f) && !(f === 'map' && mine.includes('place')))))
     }
     setMoment(next)
   }
@@ -169,6 +173,26 @@ export default function App() {
 
   function runAI(kept: Photo[], found: Moment, force: boolean, run: AbortController) {
     setAi({ status: 'working', reason: '', error: '' })
+    if (found.places.some((p) => p.geo) && !touched.current.has('place')) {
+      setMapWorking(true)
+      namePlacesWithAI(found.places, byId, run.signal)
+        .then((named) => {
+          if (run.signal.aborted) return
+          const m = momentRef.current
+          // only over the places read from the photos: a typed or AI-read venue stays
+          if (!m || touched.current.has('place') || m.places !== found.places || !renamed(found.places, named)) return
+          const next = { ...m, places: named }
+          momentRef.current = next
+          setMoment(next)
+          setDetected((d) => (d === found ? { ...found, places: named } : d))
+          setAiFilled((f) => new Set([...f, 'map']))
+        })
+        // quiet on failure: the offline names stand
+        .catch(() => {})
+        .finally(() => {
+          if (!run.signal.aborted) setMapWorking(false)
+        })
+    }
     guessDetailsWithAI(kept, run.signal).then(
       (g) => {
         if (run.signal.aborted) return
@@ -192,7 +216,7 @@ export default function App() {
           next.highlight = g.highlight
           filled.add('highlight')
         }
-        if (g.place && !touched.current.has('place') && !found.places.some((p) => p.name)) {
+        if (g.place && !touched.current.has('place') && !m.places.some((p) => p.name)) {
           next.places = [{ name: g.place, area: '', country: '', photoIds: found.places.flatMap((p) => p.photoIds), start: m.start, end: m.end }]
           filled.add('place')
         }
@@ -378,9 +402,10 @@ export default function App() {
         aiOn={aiOn}
         aiFilled={aiFilled}
         aiWaiting={
-          ai.status === 'working'
-            ? new Set<AiField>((['who', 'highlight', 'place'] as AiField[]).filter((f) => !touched.current.has(f) && (f !== 'place' || !detected.places.some((p) => p.name))))
-            : new Set<AiField>()
+          new Set<AiField>([
+            ...(ai.status === 'working' ? (['who', 'highlight', 'place'] as AiField[]).filter((f) => !touched.current.has(f) && (f !== 'place' || !detected.places.some((p) => p.name))) : []),
+            ...(mapWorking && !touched.current.has('place') ? (['map'] as AiField[]) : []),
+          ])
         }
         onChange={changeMoment}
         onPickKind={(kind: Kind) => {
