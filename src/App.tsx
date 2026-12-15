@@ -43,7 +43,7 @@ export interface Edit {
   hero: string
   heroes: string[]
   square: boolean
-  /** reel: split shots the user asked to see one photo at a time (pairKey) */
+  /** reel: collages the user asked to see one photo at a time (groupKey) */
   apart: string[]
   /** reel: what plays under it */
   music: MusicChoice

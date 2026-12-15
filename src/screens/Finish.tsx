@@ -5,7 +5,7 @@ import { download, loadImage, recordReel, recordStoryClip, reelPlan, renderStill
 import { frame } from '../lib/frame'
 import { drawCollage, layoutCollage, layoutPost, postPicks } from '../lib/collage'
 import { clock } from '../lib/story'
-import { reelShots, shotFramings, timeline } from '../lib/reel'
+import { reelShots, shotLayout, timeline } from '../lib/reel'
 import { musicCredit, musicLabel, sliceAudio } from '../lib/music'
 import { audioFor } from '../musicFiles'
 import { AiWait, CollageView, Cta, Framed, Seg, Shell } from '../ui'
@@ -134,8 +134,7 @@ export default function Finish(props: {
       if (format === 'reel') {
         const out = await recordReel(
           reel.map((s) => {
-            const framings = shotFramings(s, byId)
-            return s.map((id, j) => ({ url: url(id), framing: framings[j], clip: photo(id).clip }))
+            return shotLayout(s, byId).map((t) => ({ url: url(t.id), framing: t.framing, rect: t.rect, clip: photo(t.id).clip }))
           }),
           tl,
           props.title,

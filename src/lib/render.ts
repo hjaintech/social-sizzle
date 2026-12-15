@@ -214,12 +214,19 @@ export interface ReelPiece {
   framing: Framing
   /** hold still: a finished frame (a story frame with its stickers) must not be cropped by a move */
   still?: boolean
+  /** where it sits in a collage, as fractions of the frame; a single photo fills it */
+  rect?: { x: number; y: number; w: number; h: number }
   clip?: { video: HTMLVideoElement; clip: Clip; frame?: HTMLCanvasElement | OffscreenCanvas }
 }
 
+/** A collage's photos land one after another, this far apart, each settling in over TILE_IN_MS. */
+const TILE_STAGGER_MS = 140
+const TILE_IN_MS = 300
+
 /**
  * Draws shot `index` at `at` ms into it. A single photo pushes slowly in or out.
- * A split shot stacks two wide photos that drift sideways in opposite directions.
+ * A collage lands its photos one by one, then each drifts slowly, neighbours
+ * in opposite directions.
  */
 function drawShot(ctx: CanvasRenderingContext2D, shot: ReelPiece[], index: number, at: number, len: number, w: number, h: number, playing: boolean) {
   const p = Math.max(0, Math.min(1, at / len))
@@ -236,14 +243,29 @@ function drawShot(ctx: CanvasRenderingContext2D, shot: ReelPiece[], index: numbe
     drawFramed(ctx, shot[0].img, shot[0].framing, 0, 0, w, h, zoom)
     return
   }
-  const gap = Math.max(4, Math.round(h * 0.008))
-  const top = Math.round((h - gap) / 2)
   ctx.fillStyle = INK
-  ctx.fillRect(0, top, w, gap)
+  ctx.fillRect(0, 0, w, h)
   const ease = p * p * (3 - 2 * p) * 0.6 + p * 0.4
-  const pan = -1 + 2 * ease
-  drawFramed(ctx, shot[0].img, shot[0].framing, 0, 0, w, top, 1.12, pan)
-  drawFramed(ctx, shot[1].img, shot[1].framing, 0, top + gap, w, h - top - gap, 1.12, -pan)
+  shot.forEach((piece, k) => {
+    const r = piece.rect ?? { x: 0, y: k / shot.length, w: 1, h: 1 / shot.length }
+    const x = Math.round(r.x * w)
+    const y = Math.round(r.y * h)
+    const tw = Math.round((r.x + r.w) * w) - x
+    const th = Math.round((r.y + r.h) * h) - y
+    // the first photo is already there as the dissolve ends; the rest follow
+    const inP = Math.max(0, Math.min(1, (at + FADE_MS - k * TILE_STAGGER_MS) / TILE_IN_MS))
+    if (inP <= 0) return
+    const settle = 1 - (1 - inP) * (1 - inP)
+    // wide tiles drift sideways, tall ones push in or out
+    const wideTile = tw >= th
+    const dir = (k + index) % 2 === 0 ? 1 : -1
+    const pan = wideTile ? dir * (-1 + 2 * ease) : 0
+    const zoom = wideTile ? 1.1 : dir > 0 ? 1.02 + 0.07 * ease : 1.09 - 0.07 * ease
+    ctx.save()
+    ctx.globalAlpha *= settle
+    drawFramed(ctx, piece.img, piece.framing, x, y, tw, th, zoom * (1 + 0.05 * (1 - settle)), pan)
+    ctx.restore()
+  })
 }
 
 /** Draws the reel at time `t`: each shot moves slowly, with a short dissolve between shots. */
@@ -365,13 +387,13 @@ export async function recordReel(
 }
 
 /** Loads every shot's photos, and the video of each clip shot. A clip this browser will not play falls back to its still. */
-export function loadPieces(shots: Array<Array<{ url: string; framing: Framing; clip?: Clip; still?: boolean }>>): Promise<ReelPiece[][]> {
+export function loadPieces(shots: Array<Array<{ url: string; framing: Framing; clip?: Clip; still?: boolean; rect?: ReelPiece['rect'] }>>): Promise<ReelPiece[][]> {
   return Promise.all(
     shots.map((s) =>
       Promise.all(
         s.map(async (p) => {
           const [img, video] = await Promise.all([loadImage(p.url), p.clip ? loadClip(p.clip).catch(() => null) : null])
-          return { img, framing: p.framing, still: p.still, clip: video && p.clip ? { video, clip: p.clip } : undefined }
+          return { img, framing: p.framing, still: p.still, rect: p.rect, clip: video && p.clip ? { video, clip: p.clip } : undefined }
         }),
       ),
     ),

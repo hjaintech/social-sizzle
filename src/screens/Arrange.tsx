@@ -4,7 +4,7 @@ import { drawFramed, drawOverlay, drawReel, loadImage, loadPieces, stopClips } f
 import { frame } from '../lib/frame'
 import { layoutCollage, layoutPost, postPicks } from '../lib/collage'
 import { clock } from '../lib/story'
-import { pairKey, reelShots, shotFramings, timeline } from '../lib/reel'
+import { groupKey, reelShots, shotLayout, timeline } from '../lib/reel'
 import { musicKey, type MusicChoice } from '../lib/music'
 import { rankMusic, type MusicOption } from '../lib/musicPick'
 import { audioFor } from '../musicFiles'
@@ -35,7 +35,8 @@ export default function Arrange(props: {
   const shots = edit.chapters.flatMap((c) => c.photoIds)
   const reel = useMemo(() => reelShots(edit.chapters, byId, edit.apart), [edit.chapters, edit.apart, byId])
   const tl = useMemo(() => timeline(reel, byId), [reel, byId])
-  const autoPairs = useMemo(() => reelShots(edit.chapters, byId).filter((s) => s.length > 1), [edit.chapters, byId])
+  // the collages on screen, and the ones the user asked to see one at a time
+  const collages = useMemo(() => [...reel.filter((s) => s.length > 1), ...edit.apart.map((k) => k.split('+')).filter((ids) => ids.every((id) => byId.has(id)))], [reel, edit.apart, byId])
   const storyMs = props.frames.length * STORY_FRAME_MS
   const mediaMs = format === 'reel' ? tl.total : storyMs
   const options = useMemo(() => rankMusic(props.moment, shots.map((id) => byId.get(id)!).filter(Boolean)), [props.moment, shots.join('|'), byId])
@@ -53,8 +54,7 @@ export default function Arrange(props: {
     () =>
       loadPieces(
         reel.map((s) => {
-          const framings = shotFramings(s, byId)
-          return s.map((id, j) => ({ url: byId.get(id)!.url, framing: framings[j], clip: byId.get(id)!.clip }))
+          return shotLayout(s, byId).map((t) => ({ url: byId.get(t.id)!.url, framing: t.framing, rect: t.rect, clip: byId.get(t.id)!.clip }))
         }),
       ).then((pieces): Painter => {
         const paint: Painter = (ctx, t, w, h, playing) => drawReel(ctx, pieces, tl, t, w, h, props.title, [], playing)
@@ -139,29 +139,27 @@ export default function Arrange(props: {
       </>
     )
     const clips = reel.filter((r) => byId.get(r[0])?.clip).length
-    sub = `Strongest shot opens, then the story in order. Each shot holds about 2 seconds and cuts on the beat.${clips ? (clips > 1 ? ` Each of your ${clips} videos plays its best few seconds.` : ' Your video plays its best few seconds.') : ''} Wide shots stay wide.`
+    sub = `Strongest shot opens, then the story in order, cut on the beat. Photos next to each other share the screen.${clips ? (clips > 1 ? ` Each of your ${clips} videos plays its best few seconds.` : ' Your video plays its best few seconds.') : ''}`
     note = `${reel.length} shots · ${clock(tl.total)} · 9:16 reel`
     body = (
       <>
         <MotionPreview total={tl.total} paint={reelPaint} paintKey={reel.map((r) => r.join('+')).join('|') + props.title} music={edit.music} sound={sound} onSound={setSound} label="Reel preview" />
         {picker}
-        {autoPairs.length > 0 && (
+        {collages.length > 0 && (
           <section className="card">
-            <h2>Split shots</h2>
-            <p className="small">
-              Wide photos side by side in time share a shot, stacked, so each fills half the screen instead of sitting small. Not right for a pair? Show it one photo at a time.
-            </p>
-            {autoPairs.map(([a, b]) => {
-              const key = pairKey(a, b)
+            <h2>Collages</h2>
+            <p className="small">Photos next to each other in the story share the screen, so none sits small. Not right for one? Show it one photo at a time.</p>
+            {collages.map((ids) => {
+              const key = groupKey(ids)
               const off = edit.apart.includes(key)
               return (
                 <div className="row between" key={key} style={{ gap: 10 }}>
-                  <span className="stack" style={{ gap: 3, width: 64, flex: 'none' }}>
-                    {[a, b].map((id) => (
-                      <img key={id} src={byId.get(id)?.thumb} alt="" style={{ width: 64, height: 32, objectFit: 'cover', borderRadius: 4, opacity: off ? 0.6 : 1 }} />
+                  <span className="row" style={{ gap: 3, flex: 'none', flexWrap: 'wrap', width: 82 }}>
+                    {ids.map((id) => (
+                      <img key={id} src={byId.get(id)?.thumb} alt="" style={{ width: 39, height: 39, objectFit: 'cover', borderRadius: 4, opacity: off ? 0.6 : 1 }} />
                     ))}
                   </span>
-                  <span className="grow small">{off ? 'Shown one at a time' : 'Shown together'}</span>
+                  <span className="grow small">{off ? 'Shown one at a time' : `${ids.length} photos together`}</span>
                   <button className="btn" onClick={() => props.onEdit({ ...edit, apart: off ? edit.apart.filter((k) => k !== key) : [...edit.apart, key] })}>
                     {off ? 'Put back together' : 'One at a time'}
                   </button>
