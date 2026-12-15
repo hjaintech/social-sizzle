@@ -138,28 +138,59 @@ export function postPicks(ids: string[], isClip: (id: string) => boolean): strin
 /** Most photos one post collage holds before each gets too small to read. */
 export const POST_MAX = 9
 const POST_ROW_MAX = 4
+/** a tile may be at most about twice as wide, or tall, as the photo's own shape */
+const MAX_CUT = Math.log(2.1)
 
 /**
- * Many photos in one 4:5 post: rows in order, each row as tall as its photos'
- * shapes allow. Every way of splitting the photos into rows is tried, and the
- * one that needs the least cropping wins, with a nudge toward giving the first
- * photo (the strongest) a row of its own or a shared row of two.
+ * Many photos in one 4:5 post, in rows, in order. Every way of splitting the
+ * photos into rows is tried, as an even grid and as rows shaped by the
+ * photos. The winner gives every photo about the same space, then crops least.
  */
 export function layoutPost(photos: Item[], w = SLIDE_W, h = 1350): Collage {
   const list = photos.slice(0, POST_MAX)
-  const tiles: Tile[] = []
   const innerW = w - 2 * MARGIN
   const innerH = h - 2 * MARGIN
   const n = list.length
-  if (!n) return { slideW: w, slideH: h, slides: 1, tiles }
+  if (!n) return { slideW: w, slideH: h, slides: 1, tiles: [] }
   const asp = list.map(aspectOf)
+  type Rect = { x: number; y: number; w: number; h: number }
 
-  const rowH = (from: number, to: number) => {
-    let sum = 0
-    for (let i = from; i < to; i++) sum += asp[i]
-    return (innerW - (to - from - 1) * GAP) / sum
+  /**
+   * Places `rows` (photo counts per row). `even` gives every row the same
+   * height and every photo in a row the same width; otherwise rows and
+   * widths follow the photos' own shapes, stretched to fill.
+   */
+  const place = (rows: number[], even: boolean): Rect[] => {
+    const room = innerH - (rows.length - 1) * GAP
+    const natural: number[] = []
+    let at = 0
+    for (const k of rows) {
+      let sum = 0
+      for (let i = at; i < at + k; i++) sum += even ? 1 : asp[i]
+      natural.push(even ? 1 : (innerW - (k - 1) * GAP) / sum)
+      at += k
+    }
+    const total = natural.reduce((x, y) => x + y, 0)
+    const out: Rect[] = []
+    let y = MARGIN
+    at = 0
+    rows.forEach((k, r) => {
+      const th = r === rows.length - 1 ? MARGIN + innerH - y : (natural[r] * room) / total
+      let sum = 0
+      for (let i = at; i < at + k; i++) sum += even ? 1 : asp[i]
+      let x = MARGIN
+      for (let i = at; i < at + k; i++) {
+        const tw = i === at + k - 1 ? MARGIN + innerW - x : ((innerW - (k - 1) * GAP) * (even ? 1 : asp[i])) / sum
+        out.push({ x, y, w: tw, h: th })
+        x += tw + GAP
+      }
+      y += th + GAP
+      at += k
+    })
+    return out
   }
-  let best: number[] = [n]
+
+  let best: Rect[] = place([n], true)
   let bestScore = Infinity
   // a bitmask over the n-1 gaps between photos: a set bit starts a new row
   for (let mask = 0; mask < 1 << (n - 1); mask++) {
@@ -172,47 +203,24 @@ export function layoutPost(photos: Item[], w = SLIDE_W, h = 1350): Collage {
       }
     }
     if (rows.some((k) => k > POST_ROW_MAX)) continue
-    const hs: number[] = []
-    let at = 0
-    for (const k of rows) {
-      hs.push(rowH(at, at + k))
-      at += k
-    }
-    const natural = hs.reduce((a, b) => a + b, 0)
-    const room = innerH - (rows.length - 1) * GAP
-    if (room <= rows.length * 120) continue
-    let score = Math.abs(Math.log(room / natural))
-    score += 0.15 * Math.log(Math.max(...hs) / Math.min(...hs))
-    if (n >= 3 && rows[0] <= 2) score -= 0.08
-    if (score < bestScore) {
-      bestScore = score
-      best = rows
+    for (const even of [true, false]) {
+      const rects = place(rows, even)
+      if (rects.some((r) => r.w < 140 || r.h < 140)) continue
+      // how much each photo is cropped to fit its tile; past about half, a
+      // subject no longer fits, so such layouts only win when nothing else does
+      const cuts = rects.map((r, i) => Math.abs(Math.log(r.w / r.h / asp[i])))
+      const crop = cuts.reduce((x, y) => x + y, 0) / n + (Math.max(...cuts) > MAX_CUT ? 10 : 0)
+      // every photo should get about the same space
+      const areas = rects.map((r) => r.w * r.h)
+      const spread = Math.log(Math.max(...areas) / Math.min(...areas))
+      const score = crop + 1.5 * spread
+      if (score < bestScore) {
+        bestScore = score
+        best = rects
+      }
     }
   }
-
-  const hs: number[] = []
-  let at = 0
-  for (const k of best) {
-    hs.push(rowH(at, at + k))
-    at += k
-  }
-  const room = innerH - (best.length - 1) * GAP
-  const f = room / hs.reduce((a, b) => a + b, 0)
-  let y = MARGIN
-  at = 0
-  best.forEach((k, r) => {
-    const th = r === best.length - 1 ? MARGIN + innerH - y : hs[r] * f
-    let x = MARGIN
-    let sum = 0
-    for (let i = at; i < at + k; i++) sum += asp[i]
-    for (let i = at; i < at + k; i++) {
-      const tw = i === at + k - 1 ? MARGIN + innerW - x : ((innerW - (k - 1) * GAP) * asp[i]) / sum
-      tiles.push({ id: list[i].id, x, y, w: tw, h: th, framing: frame(list[i], tw / th) })
-      x += tw + GAP
-    }
-    y += th + GAP
-    at += k
-  })
+  const tiles = best.map((r, i) => ({ id: list[i].id, ...r, framing: frame(list[i], r.w / r.h) }))
   return { slideW: w, slideH: h, slides: 1, tiles }
 }
 
