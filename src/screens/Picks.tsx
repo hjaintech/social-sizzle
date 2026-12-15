@@ -4,7 +4,7 @@ import { asideCounts, similarKept, swapKeep, togglePhoto } from '../lib/curate'
 import { turnOf } from '../lib/ingest'
 import { Cta, Framed, Shell, Thumb } from '../ui'
 
-const REASON: Record<AsideReason, string> = { lookalike: 'Similar photo kept', blurry: 'Blurry', dark: 'Too dark', dropped: 'Removed by you' }
+const REASON: Record<AsideReason, string> = { lookalike: 'Similar photo kept', blurry: 'Blurry', dark: 'Too dark', eyes: 'Eyes closed', dropped: 'Removed by you' }
 
 export default function Picks(props: {
   photos: Photo[]
@@ -52,6 +52,7 @@ export default function Picks(props: {
       <ul className="tags">
         {counts.lookalike > 0 && <li className="tag">{counts.lookalike} similar to a kept photo</li>}
         {counts.soft > 0 && <li className="tag">{counts.soft} blurry or too dark</li>}
+        {counts.eyes > 0 && <li className="tag">{counts.eyes} with eyes closed</li>}
         {counts.dropped > 0 && <li className="tag">{counts.dropped} removed by you</li>}
         {!asideList.length && <li className="tag">Nothing set aside</li>}
         {straightened.length > 0 && <li className="tag">{straightened.length} straightened</li>}
@@ -78,7 +79,7 @@ export default function Picks(props: {
                   ratio="4 / 3"
                   on={g.keepId === id}
                   off={g.keepId !== id}
-                  badge={i === 0 ? 'Sharpest' : undefined}
+                  badge={i === 0 ? (g.ids.some((o) => byId.get(o)?.f.eyes?.closed) && !p.f.eyes?.closed ? 'Eyes open' : 'Sharpest') : undefined}
                   label={`Keep take ${i + 1}`}
                   onClick={() => props.onChange(swapKeep(curation, photos, g.id, id))}
                 />
