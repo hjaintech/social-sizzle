@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import type { AsideReason, Curation, Photo } from '../types'
-import { asideCounts, swapKeep, togglePhoto } from '../lib/curate'
-import { Cta, Shell, Thumb } from '../ui'
+import { asideCounts, asideNote, swapKeep, togglePhoto } from '../lib/curate'
+import { Cta, Framed, Shell, Thumb } from '../ui'
 
-const REASON: Record<AsideReason, string> = { lookalike: 'Lookalike', blurry: 'Blurry', dark: 'Too dark', extra: 'Extra' }
+const REASON: Record<AsideReason, string> = { lookalike: 'Lookalike', blurry: 'Blurry', dark: 'Too dark', trimmed: 'Cut for length', dropped: 'You dropped' }
 
 export default function Picks(props: { photos: Photo[]; curation: Curation; onChange: (c: Curation) => void; onNext: () => void; onBack: () => void; onHome: () => void }) {
   const { photos, curation } = props
@@ -41,7 +41,8 @@ export default function Picks(props: { photos: Photo[]; curation: Curation; onCh
       <ul className="tags">
         {counts.lookalike > 0 && <li className="tag">{counts.lookalike} lookalike{counts.lookalike > 1 ? 's' : ''}</li>}
         {counts.soft > 0 && <li className="tag">{counts.soft} blurry or dark</li>}
-        {counts.extra > 0 && <li className="tag">{counts.extra} more than needed</li>}
+        {counts.trimmed > 0 && <li className="tag">{counts.trimmed} cut to keep it to {curation.target}</li>}
+        {counts.dropped > 0 && <li className="tag">{counts.dropped} you dropped</li>}
         {!asideList.length && <li className="tag">Nothing set aside</li>}
       </ul>
 
@@ -92,11 +93,34 @@ export default function Picks(props: { photos: Photo[]; curation: Curation; onCh
         </button>
       )}
       {showAside && (
-        <div className="grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-          {asideList.map((p) => (
-            <Thumb key={p.id} photo={p} off badge={REASON[curation.aside[p.id]]} label={`Bring back ${p.name}`} onClick={() => props.onChange(togglePhoto(curation, photos, p.id))} />
-          ))}
-        </div>
+        <>
+          {counts.trimmed > 0 && (
+            <p className="small">
+              A set of {photos.length} reads best as about {curation.target} picks, so the timeline is split into {curation.target} stretches and only the
+              strongest shot of each stays. Shots marked "Cut for length" were good, just beaten by a kept shot from the same stretch.
+            </p>
+          )}
+          <p className="eyebrow">Set aside · tap to bring one back</p>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+            {asideList.map((p) => {
+              const note = asideNote(curation, photos, p.id)
+              const kept = note.keptId ? byId.get(note.keptId) : undefined
+              return (
+                <figure className="aside" key={p.id}>
+                  <Thumb photo={p} off badge={REASON[curation.aside[p.id]]} label={`Bring back ${p.name}`} onClick={() => props.onChange(togglePhoto(curation, photos, p.id))} />
+                  <figcaption className="small">
+                    {kept && (
+                      <span className="vs" title="Kept instead">
+                        <Framed photo={kept} aspect={1} />
+                      </span>
+                    )}
+                    <span>{note.why}</span>
+                  </figcaption>
+                </figure>
+              )
+            })}
+          </div>
+        </>
       )}
     </Shell>
   )

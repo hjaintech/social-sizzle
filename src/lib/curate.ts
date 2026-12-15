@@ -82,19 +82,25 @@ export function curate(photos: Photo[]): Curation {
   // still too many: best shot from each stretch of the timeline
   candidates.sort((a, b) => a.takenAt - b.takenAt)
   const target = targetCount(n)
+  const beatenBy: Record<string, string> = {}
   if (candidates.length > target) {
     const keep = new Set<string>()
     for (let b = 0; b < target; b++) {
       const from = Math.floor((b * candidates.length) / target)
       const to = Math.floor(((b + 1) * candidates.length) / target)
-      const best = candidates.slice(from, to).sort((x, y) => score[y.id] - score[x.id])[0]
-      if (best) keep.add(best.id)
+      const stretch = candidates.slice(from, to).sort((x, y) => score[y.id] - score[x.id])
+      const best = stretch[0]
+      if (!best) continue
+      keep.add(best.id)
+      for (const p of stretch.slice(1)) {
+        aside[p.id] = 'trimmed'
+        beatenBy[p.id] = best.id
+      }
     }
-    for (const p of candidates) if (!keep.has(p.id)) aside[p.id] = 'extra'
     candidates = candidates.filter((p) => keep.has(p.id))
   }
 
-  return { keptIds: candidates.map((p) => p.id), aside, groups, score }
+  return { keptIds: candidates.map((p) => p.id), aside, beatenBy, target, groups, score }
 }
 
 /** Keep a different take from a lookalike group. */
@@ -119,7 +125,7 @@ export function togglePhoto(c: Curation, photos: Photo[], photoId: string): Cura
   const aside = { ...c.aside }
   if (c.keptIds.includes(photoId)) {
     if (c.keptIds.length <= 1) return c
-    aside[photoId] = 'extra'
+    aside[photoId] = 'dropped'
     return { ...c, aside, keptIds: c.keptIds.filter((id) => id !== photoId) }
   }
   delete aside[photoId]
@@ -131,11 +137,75 @@ function sortByTime(ids: string[], photos: Photo[]): string[] {
   return [...ids].sort((a, b) => (t.get(a) ?? 0) - (t.get(b) ?? 0))
 }
 
-export function asideCounts(c: Curation): { lookalike: number; soft: number; extra: number } {
+export function asideCounts(c: Curation): { lookalike: number; soft: number; trimmed: number; dropped: number } {
   const values = Object.values(c.aside)
   return {
     lookalike: values.filter((r) => r === 'lookalike').length,
     soft: values.filter((r) => r === 'blurry' || r === 'dark').length,
-    extra: values.filter((r) => r === 'extra').length,
+    trimmed: values.filter((r) => r === 'trimmed').length,
+    dropped: values.filter((r) => r === 'dropped').length,
+  }
+}
+
+/** What the kept photo has over the one set aside, in plain words. */
+function edgeOver(kept: Photo, other: Photo): string | null {
+  const exposure = (p: Photo) => 1 - Math.min(1, Math.abs(p.f.brightness - 0.5) * 2)
+  const sharpGain = other.f.sharpness > 0 ? kept.f.sharpness / other.f.sharpness - 1 : 1
+  const lightGain = exposure(kept) - exposure(other)
+  const colorGain = kept.f.colorfulness - other.f.colorfulness
+  const edges: [string, number][] = [
+    ['sharper', sharpGain >= 0.15 ? sharpGain : 0],
+    ['better lit', lightGain >= 0.08 ? lightGain * 2 : 0],
+    ['more colorful', colorGain >= 0.05 ? colorGain * 2 : 0],
+  ]
+  const [word, gain] = edges.sort((a, b) => b[1] - a[1])[0]
+  return gain > 0 ? word : null
+}
+
+function apart(a: Photo, b: Photo): string | null {
+  if (!a.hasCaptureTime || !b.hasCaptureTime) return null
+  const min = Math.round(Math.abs(a.takenAt - b.takenAt) / 60000)
+  if (min < 1) return 'under a minute apart'
+  if (min < 60) return `${min} min apart`
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  return `${h} hr${m ? ` ${m} min` : ''} apart`
+}
+
+/**
+ * Why one photo is set aside, and which kept photo it lost to, if any.
+ * Built only from the photos' own pixels and capture times.
+ */
+export function asideNote(c: Curation, photos: Photo[], photoId: string): { why: string; keptId?: string } {
+  const byId = new Map(photos.map((p) => [p.id, p]))
+  const photo = byId.get(photoId)
+  const reason = c.aside[photoId]
+  if (!photo || !reason) return { why: '' }
+
+  const keptPhoto = (id: string | undefined) => (id && c.keptIds.includes(id) ? byId.get(id) : undefined)
+  const verdict = (kept: Photo) => {
+    const edge = edgeOver(kept, photo)
+    return edge ? `is ${edge}` : 'is only slightly better overall, so tap this one if you prefer it'
+  }
+
+  switch (reason) {
+    case 'lookalike': {
+      const kept = keptPhoto(c.groups.find((g) => g.ids.includes(photoId))?.keepId)
+      if (!kept) return { why: 'Near copy of another shot that is also set aside.' }
+      return { why: `Near copy of the kept shot shown here, which ${verdict(kept)}.`, keptId: kept.id }
+    }
+    case 'trimmed': {
+      const kept = keptPhoto(c.beatenBy[photoId])
+      const lead = `Cut to keep the set to ${c.target}.`
+      if (!kept) return { why: lead }
+      const when = apart(kept, photo)
+      return { why: `${lead} The shot kept from the same stretch of time${when ? ` (${when})` : ''} ${verdict(kept)}.`, keptId: kept.id }
+    }
+    case 'blurry':
+      return { why: 'Out of focus compared with the rest of the set.' }
+    case 'dark':
+      return { why: 'Too dark to read on a phone screen.' }
+    case 'dropped':
+      return { why: 'You took this one out.' }
   }
 }

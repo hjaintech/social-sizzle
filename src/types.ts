@@ -45,7 +45,13 @@ export interface Photo {
   f: Features
 }
 
-export type AsideReason = 'lookalike' | 'blurry' | 'dark' | 'extra'
+/**
+ * Why a photo is not in the picks.
+ * lookalike: a near copy of a kept shot. trimmed: a good shot cut to keep the
+ * set to its target size, losing to a kept shot from the same stretch of time.
+ * dropped: the user took it out.
+ */
+export type AsideReason = 'lookalike' | 'blurry' | 'dark' | 'trimmed' | 'dropped'
 
 export interface LookGroup {
   id: string
@@ -58,6 +64,10 @@ export interface Curation {
   /** in capture order */
   keptIds: string[]
   aside: Record<string, AsideReason>
+  /** for a trimmed photo: the kept photo from its stretch of time that won */
+  beatenBy: Record<string, string>
+  /** how many picks the set aims for */
+  target: number
   groups: LookGroup[]
   /** 0 to 1 quality score per photo, relative to this set */
   score: Record<string, number>
