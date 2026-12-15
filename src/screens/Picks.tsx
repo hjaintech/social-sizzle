@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import type { AsideReason, Curation, Photo } from '../types'
-import { asideCounts, asideNote, swapKeep, togglePhoto } from '../lib/curate'
+import { asideCounts, similarKept, swapKeep, togglePhoto } from '../lib/curate'
 import { Cta, Framed, Shell, Thumb } from '../ui'
 
-const REASON: Record<AsideReason, string> = { lookalike: 'Lookalike', blurry: 'Blurry', dark: 'Too dark', trimmed: 'Cut for length', dropped: 'You dropped' }
+const REASON: Record<AsideReason, string> = { lookalike: 'Similar photo kept', blurry: 'Blurry', dark: 'Too dark', dropped: 'Removed by you' }
 
 export default function Picks(props: { photos: Photo[]; curation: Curation; onChange: (c: Curation) => void; onNext: () => void; onBack: () => void; onHome: () => void }) {
   const { photos, curation } = props
@@ -39,10 +39,9 @@ export default function Picks(props: { photos: Photo[]; curation: Curation; onCh
       </h1>
       <p className="sub">The sharpest take of every moment. The rest is set aside, never deleted.</p>
       <ul className="tags">
-        {counts.lookalike > 0 && <li className="tag">{counts.lookalike} lookalike{counts.lookalike > 1 ? 's' : ''}</li>}
-        {counts.soft > 0 && <li className="tag">{counts.soft} blurry or dark</li>}
-        {counts.trimmed > 0 && <li className="tag">{counts.trimmed} cut to keep it to {curation.target}</li>}
-        {counts.dropped > 0 && <li className="tag">{counts.dropped} you dropped</li>}
+        {counts.lookalike > 0 && <li className="tag">{counts.lookalike} similar to a kept photo</li>}
+        {counts.soft > 0 && <li className="tag">{counts.soft} blurry or too dark</li>}
+        {counts.dropped > 0 && <li className="tag">{counts.dropped} removed by you</li>}
         {!asideList.length && <li className="tag">Nothing set aside</li>}
       </ul>
 
@@ -94,28 +93,22 @@ export default function Picks(props: { photos: Photo[]; curation: Curation; onCh
       )}
       {showAside && (
         <>
-          {counts.trimmed > 0 && (
-            <p className="small">
-              A set of {photos.length} reads best as about {curation.target} picks, so the timeline is split into {curation.target} stretches and only the
-              strongest shot of each stays. Shots marked "Cut for length" were good, just beaten by a kept shot from the same stretch.
-            </p>
-          )}
           <p className="eyebrow">Set aside · tap to bring one back</p>
           <div className="grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
             {asideList.map((p) => {
-              const note = asideNote(curation, photos, p.id)
-              const kept = note.keptId ? byId.get(note.keptId) : undefined
+              const keptId = similarKept(curation, p.id)
+              const kept = keptId ? byId.get(keptId) : undefined
               return (
                 <figure className="aside" key={p.id}>
-                  <Thumb photo={p} off badge={REASON[curation.aside[p.id]]} label={`Bring back ${p.name}`} onClick={() => props.onChange(togglePhoto(curation, photos, p.id))} />
-                  <figcaption className="small">
-                    {kept && (
-                      <span className="vs" title="Kept instead">
+                  <Thumb photo={p} off badge={curation.aside[p.id] === 'lookalike' && !kept ? 'Similar to another' : REASON[curation.aside[p.id]]} label={`Bring back ${p.name}`} onClick={() => props.onChange(togglePhoto(curation, photos, p.id))} />
+                  {kept && (
+                    <figcaption className="small">
+                      <span className="vs">
                         <Framed photo={kept} aspect={1} />
                       </span>
-                    )}
-                    <span>{note.why}</span>
-                  </figcaption>
+                      <span>This similar photo is in your picks.</span>
+                    </figcaption>
+                  )}
                 </figure>
               )
             })}
