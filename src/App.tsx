@@ -174,9 +174,10 @@ export default function App() {
 
   function runAI(kept: Photo[], found: Moment, force: boolean, run: AbortController) {
     setAi({ status: 'working', reason: '', error: '' })
-    if (found.places.some((p) => p.geo) && !touched.current.has('place')) {
+    // with GPS the stops are named from map and photos; without, from the photos alone
+    if (!touched.current.has('place')) {
       setMapWorking(true)
-      namePlacesWithAI(found.places, byId, run.signal)
+      namePlacesWithAI(found.places, kept, byId, run.signal)
         .then((named) => {
           if (run.signal.aborted) return
           const m = momentRef.current
