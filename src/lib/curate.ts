@@ -1,11 +1,28 @@
 import type { AsideReason, Curation, LookGroup, Photo } from '../types'
 import { hamming } from './analyze'
+import { likeness } from './similar'
 
-/** Two shots this close in hash are the same scene if also taken close in time. */
+/** Shots taken this close together are the same moment if they also look alike. */
+const NEAR_MS = 15 * 60 * 1000
+/**
+ * Model likeness: retakes of one plate or one view score about 0.7 to 0.8,
+ * different scenes from the same outing stay near 0.5 or below.
+ */
+const NEAR_LOOK = 0.62
+const SAME_LOOK = 0.86
+/** Pixel-hash fallback when the model could not run. */
 const NEAR_BITS = 10
-const NEAR_MS = 10 * 60 * 1000
-/** This close and they are the same picture whenever they were taken. */
 const SAME_BITS = 4
+
+function alike(a: Photo, b: Photo): boolean {
+  const closeInTime = Math.abs(b.takenAt - a.takenAt) <= NEAR_MS
+  if (a.f.look && b.f.look) {
+    const l = likeness(a.f.look, b.f.look)
+    return l >= SAME_LOOK || (l >= NEAR_LOOK && closeInTime)
+  }
+  const bits = hamming(a.f.hash, b.f.hash)
+  return bits <= SAME_BITS || (bits <= NEAR_BITS && closeInTime)
+}
 
 /** Someone in the shot has their eyes shut. */
 const blinked = (p: Photo) => (p.f.eyes?.closed ?? 0) > 0
@@ -50,9 +67,7 @@ export function curate(photos: Photo[]): Curation {
     for (let j = i + 1; j < n; j++) {
       // a clip and a photo of the same scene both earn their place: one moves
       if (!byTime[i].clip !== !byTime[j].clip) continue
-      const bits = hamming(byTime[i].f.hash, byTime[j].f.hash)
-      const closeInTime = byTime[j].takenAt - byTime[i].takenAt <= NEAR_MS
-      if (bits <= SAME_BITS || (bits <= NEAR_BITS && closeInTime)) parent[find(j)] = find(i)
+      if (alike(byTime[i], byTime[j])) parent[find(j)] = find(i)
     }
   }
   const members = new Map<number, Photo[]>()
