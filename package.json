@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:places": "node scripts/build-places.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",

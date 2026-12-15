@@ -3,6 +3,7 @@ import type { Chapter, Curation, Format, Kind, Moment, Photo } from './types'
 import { aiErrorText, guessDetailsWithAI, saveKey, savedKey } from './ai/detailsGuess'
 import { curate } from './lib/curate'
 import { detectMoment, momentTitle, questionsFor } from './lib/moment'
+import { loadPlaceNames } from './lib/places'
 import { buildPlan, framesOf } from './lib/story'
 import { suggestTrack, type MusicChoice } from './lib/music'
 import Dump from './screens/Dump'
@@ -13,6 +14,7 @@ import Arrange from './screens/Arrange'
 import Finish from './screens/Finish'
 
 type Step = 'dump' | 'picks' | 'details' | 'choose' | 'arrange' | 'finish'
+const STEPS: Step[] = ['dump', 'picks', 'details', 'choose', 'arrange', 'finish']
 
 /** Who settled the kind: the on-device first guess, the optional AI guess, or the user. */
 export type KindBy = 'photos' | 'ai' | 'you'
@@ -46,7 +48,7 @@ export interface Edit {
  * what the last two show.
  */
 export default function App() {
-  const [step, setStep] = useState<Step>('dump')
+  const [step, setStepNow] = useState<Step>('dump')
   const [photos, setPhotos] = useState<Photo[]>([])
   const [curation, setCuration] = useState<Curation | null>(null)
   const [detected, setDetected] = useState<Moment | null>(null)
@@ -158,6 +160,24 @@ export default function App() {
   const title = moment ? momentTitle(moment) : ''
   const frames = useMemo(() => (edit && curation ? framesOf(edit.chapters, curation.score) : []), [edit, curation])
 
+  // Each screen is a browser history entry, so the phone's own back gesture
+  // and the back arrow in the header both go back one screen instead of
+  // leaving the app.
+  useEffect(() => {
+    history.replaceState({ step: 'dump' }, '')
+    const onPop = (e: PopStateEvent) => {
+      const s = (e.state as { step?: Step } | null)?.step
+      setStepNow(s && STEPS.includes(s) ? s : 'dump')
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  function setStep(next: Step) {
+    history.pushState({ step: next }, '')
+    setStepNow(next)
+  }
+  const back = () => history.back()
+
   const home = () => {
     if (step === 'dump' || window.confirm('Start over? Your picks and details will be cleared.')) restart()
   }
@@ -171,12 +191,18 @@ export default function App() {
     aiRun.current?.abort()
     setAi(AI_IDLE)
     resetAnswers()
-    setStep('dump')
+    // unwind the screens behind this one, so back from the first screen leaves cleanly
+    const depth = STEPS.indexOf((history.state as { step?: Step } | null)?.step ?? 'dump')
+    if (depth > 0) history.go(-depth)
+    setStepNow('dump')
   }
 
-  function toDetails() {
+  async function toDetails() {
     if (!curation) return
     const kept = curation.keptIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p)
+    // usually loaded already, from the moment located photos were added; if
+    // it fails, the short built-in list still names the well-known places
+    if (kept.some((p) => p.geo)) await loadPlaceNames().catch(() => {})
     const found = detectMoment(kept)
     setDetected(found)
     // keep answers already given if the user came back to swap a photo; a
@@ -206,6 +232,7 @@ export default function App() {
         onPhotos={setPhotos}
         onHome={home}
         onNext={() => {
+          if (photos.some((p) => p.geo)) loadPlaceNames().catch(() => {})
           setCuration(curate(photos))
           setMoment(null)
           resetAnswers()
@@ -215,7 +242,7 @@ export default function App() {
     )
   }
   if (step === 'picks' || !moment || !detected) {
-    return <Picks photos={photos} curation={curation} onChange={setCuration} onNext={toDetails} onBack={() => setStep('dump')} onHome={home} />
+    return <Picks photos={photos} curation={curation} onChange={setCuration} onNext={toDetails} onBack={back} onHome={home} />
   }
   if (step === 'details' || !edit) {
     const kept = curation.keptIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p)
@@ -246,7 +273,7 @@ export default function App() {
           }
         }}
         onNext={toChoose}
-        onBack={() => setStep('picks')}
+        onBack={back}
         onHome={home}
       />
     )
@@ -259,7 +286,7 @@ export default function App() {
         byId={byId}
         kept={curation.keptIds.length}
         onHome={home}
-        onBack={() => setStep('details')}
+        onBack={back}
         onPick={(f) => {
           setFormat(f)
           setStep('arrange')
@@ -268,7 +295,7 @@ export default function App() {
     )
   }
   if (step === 'arrange') {
-    return <Arrange format={format} edit={edit} title={title} frames={frames} byId={byId} heroes={edit.heroes} onEdit={setEdit} onNext={() => setStep('finish')} onBack={() => setStep('choose')} onHome={home} />
+    return <Arrange format={format} edit={edit} title={title} frames={frames} byId={byId} heroes={edit.heroes} onEdit={setEdit} onNext={() => setStep('finish')} onBack={back} onHome={home} />
   }
   return (
     <Finish
@@ -279,7 +306,7 @@ export default function App() {
       frames={frames}
       byId={byId}
       onVoice={(voice) => setMoment({ ...moment, voice })}
-      onBack={() => setStep('arrange')}
+      onBack={back}
       onRestart={restart}
       onHome={home}
     />

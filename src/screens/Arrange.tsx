@@ -218,15 +218,11 @@ export default function Arrange(props: {
       step={5}
       label={LABEL[format]}
       onHome={props.onHome}
+      onBack={props.onBack}
       footer={
         <>
           <Cta onClick={props.onNext}>{cta}</Cta>
-          <p className="note">
-            {note}.{' '}
-            <button className="link" onClick={props.onBack}>
-              Change format
-            </button>
-          </p>
+          <p className="note">{note}.</p>
         </>
       }
     >
