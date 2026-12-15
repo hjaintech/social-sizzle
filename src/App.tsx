@@ -162,7 +162,10 @@ export default function App() {
     if (step === 'dump' || window.confirm('Start over? Your picks and details will be cleared.')) restart()
   }
   function restart() {
-    photos.forEach((p) => URL.revokeObjectURL(p.url))
+    photos.forEach((p) => {
+      URL.revokeObjectURL(p.url)
+      if (p.clip) URL.revokeObjectURL(p.clip.src)
+    })
     setPhotos([])
     setCuration(null)
     setDetected(null)

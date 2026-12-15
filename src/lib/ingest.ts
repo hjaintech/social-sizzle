@@ -2,8 +2,11 @@ import type { GeoPoint, Photo } from '../types'
 import { measure } from './analyze'
 import { isHeif, readExif } from './exif'
 import { heicToJpeg } from './heic'
+import { clipFromFile, isVideo } from './video'
 
 export const MAX_PHOTOS = 300
+/** Clips are read one at a time and each takes a few seconds, so fewer are taken. */
+export const MAX_CLIPS = 30
 const THUMB_EDGE = 360
 
 let nextId = 1
@@ -74,20 +77,24 @@ export async function photoFromBlob(blob: Blob, name: string, fileTime: number, 
 
 export interface IngestResult {
   photos: Photo[]
-  /** files left out: videos, unreadable images, anything past the cap */
+  /** clips this browser could not play, or too short to use */
   skippedVideos: number
+  /** files left out: unreadable images, anything past the cap */
   skippedOther: number
 }
 
 export async function ingestFiles(files: File[], onProgress: (done: number, total: number) => void): Promise<IngestResult> {
-  const images = files.filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(f.name))
-  const skippedVideos = files.filter((f) => f.type.startsWith('video/')).length
+  const images = files.filter((f) => !isVideo(f) && (f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(f.name)))
+  const videos = files.filter(isVideo)
   const list = images.slice(0, MAX_PHOTOS)
-  let skippedOther = files.length - images.length - skippedVideos + (images.length - list.length)
+  const clips = videos.slice(0, MAX_CLIPS)
+  let skippedVideos = 0
+  let skippedOther = files.length - images.length - videos.length + (images.length - list.length) + (videos.length - clips.length)
   const photos: Photo[] = []
   let done = 0
   let cursor = 0
-  onProgress(0, list.length)
+  const total = list.length + clips.length
+  onProgress(0, total)
   // a few at a time keeps memory flat on phones; phones short on memory or
   // cores decode two at a time, since each full photo is tens of MB decoded
   const nav = navigator as Navigator & { deviceMemory?: number }
@@ -100,10 +107,22 @@ export async function ingestFiles(files: File[], onProgress: (done: number, tota
       } catch {
         skippedOther++
       }
-      onProgress(++done, list.length)
+      onProgress(++done, total)
     }
   }
-  await Promise.all(lean ? [worker(), worker()] : [worker(), worker(), worker()])
+  // clips one at a time, alongside the photos: each holds a video decoder
+  const clipWorker = async () => {
+    for (const file of clips) {
+      try {
+        photos.push(await clipFromFile(file, 'p' + nextId++))
+      } catch {
+        skippedVideos++
+      }
+      onProgress(++done, total)
+    }
+  }
+  const photoWorkers = (lean ? 2 : 3) - (clips.length ? 1 : 0)
+  await Promise.all([clipWorker(), ...Array.from({ length: photoWorkers }, worker)])
   photos.sort((a, b) => a.takenAt - b.takenAt)
   return { photos, skippedVideos, skippedOther }
 }

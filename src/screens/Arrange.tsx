@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Format, Photo } from '../types'
-import { drawReel, loadImage } from '../lib/render'
+import { drawReel, loadPieces, stopClips, type ReelPiece } from '../lib/render'
 import { postShape } from '../lib/frame'
 import { layoutCollage } from '../lib/collage'
 import { clock } from '../lib/story'
 import { isWide, reelShots, shotFramings, timeline, type Shot } from '../lib/reel'
 import { TRACKS, reelAudio, type MusicChoice } from '../lib/music'
-import { CollageView, Cta, Framed, Seg, Shell, Thumb } from '../ui'
+import { ClipMark, CollageView, Cta, Framed, Seg, Shell, Thumb } from '../ui'
 import type { Edit } from '../App'
 
 const LABEL: Record<Format, string> = { reel: 'reel', story: 'story', carousel: 'seamless carousel', post: 'post' }
@@ -27,7 +27,7 @@ export default function Arrange(props: {
   const { format, edit, byId } = props
   const shots = edit.chapters.flatMap((c) => c.photoIds)
   const reel = useMemo(() => reelShots(edit.chapters, byId, edit.pairWide), [edit.chapters, edit.pairWide, byId])
-  const tl = useMemo(() => timeline(reel), [reel])
+  const tl = useMemo(() => timeline(reel, byId), [reel, byId])
   const canPair = useMemo(() => reelShots(edit.chapters, byId, true).some((s) => s.length > 1), [edit.chapters, byId])
   // start rendering the music now, so the preview and the export do not wait for it
   useEffect(() => {
@@ -98,7 +98,8 @@ export default function Arrange(props: {
       </>
     )
     const pairs = reel.filter((r) => r.length > 1).length
-    sub = 'Strongest shot opens, then the story in order. Each shot holds about 2 seconds and cuts on the beat. Wide shots stay wide.'
+    const clips = reel.filter((r) => byId.get(r[0])?.clip).length
+    sub = `Strongest shot opens, then the story in order. Each shot holds about 2 seconds and cuts on the beat.${clips ? (clips > 1 ? ` Each of your ${clips} clips plays its best few seconds.` : ' Your clip plays its best few seconds.') : ''} Wide shots stay wide.`
     note = `${reel.length} shots · ${clock(tl.total)} · 9:16 reel`
     body = (
       <>
@@ -139,6 +140,7 @@ export default function Arrange(props: {
             <figure className="frame" key={f.photoId + i}>
               <div className="box">
                 {byId.get(f.photoId) && <Framed photo={byId.get(f.photoId)!} aspect={9 / 16} allowFit />}
+                {byId.get(f.photoId)?.clip && <ClipMark seconds={byId.get(f.photoId)!.clip!.length} />}
                 <span className="sticker">{i === 0 ? props.title : f.sticker}</span>
               </div>
               <figcaption>{f.label}</figcaption>
@@ -306,10 +308,16 @@ function ReelPreview(props: { shots: Shot[]; byId: Map<string, Photo>; title: st
     const canvas = ref.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')!
-    const tl = timeline(props.shots)
+    const tl = timeline(props.shots, props.byId)
     const want = playing && sound && music.kind !== 'none'
     setAudioError('')
-    const pieces = Promise.all(props.shots.map((s) => Promise.all(s.map((id) => loadImage(props.byId.get(id)!.url))).then((imgs) => imgs.map((img, j) => ({ img, framing: shotFramings(s, props.byId)[j] })))))
+    let loaded: ReelPiece[][] = []
+    const pieces = Promise.all(
+      props.shots.map((s) => {
+        const framings = shotFramings(s, props.byId)
+        return loadPieces(s.map((id, j) => ({ url: props.byId.get(id)!.url, framing: framings[j], clip: props.byId.get(id)!.clip })))
+      }),
+    ).then((p) => (loaded = p))
     const audio = want ? reelAudio(music, tl.total).catch(() => (setAudioError('Could not play that music file.'), null)) : Promise.resolve(null)
     void Promise.all([pieces, audio]).then(async ([shots, buffer]) => {
       if (!alive) return
@@ -326,7 +334,7 @@ function ReelPreview(props: { shots: Shot[]; byId: Map<string, Photo>; title: st
       const t0 = performance.now()
       const tick = () => {
         if (!alive) return
-        drawReel(ctx, shots, tl, playing ? (performance.now() - t0) % tl.total : 0, canvas.width, canvas.height, props.title)
+        drawReel(ctx, shots, tl, playing ? (performance.now() - t0) % tl.total : 0, canvas.width, canvas.height, props.title, playing)
         if (playing) raf = requestAnimationFrame(tick)
       }
       tick()
@@ -334,6 +342,7 @@ function ReelPreview(props: { shots: Shot[]; byId: Map<string, Photo>; title: st
     return () => {
       alive = false
       cancelAnimationFrame(raf)
+      stopClips(loaded)
       void ac?.close()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
