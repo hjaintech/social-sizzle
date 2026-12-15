@@ -207,15 +207,13 @@ export default function Finish(props: {
       step={6}
       label={format === 'carousel' ? 'seamless carousel' : format}
       onHome={props.onHome}
+      onBack={props.onBack}
       footer={
         <>
           <Cta onClick={() => void primary()} disabled={busy !== null || cantRecord} arrow={false}>
             {mainLabel}
           </Cta>
           <p className="note">
-            <button className="link" onClick={props.onBack}>
-              Back
-            </button>
             <button className="link" onClick={props.onRestart}>
               Start a new dump
             </button>
