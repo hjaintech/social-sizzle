@@ -24,8 +24,8 @@ export default function Finish(props: {
   title: string
   frames: Array<{ photoId: string; sticker: string; label: string }>
   byId: Map<string, Photo>
-  /** the user's own Anthropic key, '' when none */
-  aiKey: string
+  /** AI is set up for this app: write the words with it straight away */
+  aiOn: boolean
   onVoice: (v: Voice) => void
   onBack: () => void
   onRestart: () => void
@@ -39,7 +39,9 @@ export default function Finish(props: {
   const generated = writeCaption(moment, moment.voice)
   // with AI available the words are written by it straight away; the written
   // caption stays as the fallback and one tap away
-  const [useAI, setUseAI] = useState(!!props.aiKey)
+  // set when the user picks the written caption, or the AI could not write
+  const [plain, setPlain] = useState(false)
+  const useAI = props.aiOn && !plain
   const [words, setWords] = useState<AiWords | null>(null)
   const [aiState, setAiState] = useState<{ working: boolean; error: string }>({ working: false, error: '' })
   const [aiRound, setAiRound] = useState(0)
@@ -79,11 +81,11 @@ export default function Finish(props: {
   // a new voice asks again; a story has no caption, so its voice does not matter
   const voiceKey = format === 'story' ? '' : moment.voice
   useEffect(() => {
-    if (!useAI || !props.aiKey) return
+    if (!useAI) return
     const run = new AbortController()
     setAiState({ working: true, error: '' })
     const linePhotos = format === 'reel' ? reel.slice(1).map((s) => s.map(photo)) : format === 'story' ? midFrames.map((f) => [photo(f.photoId)]) : []
-    writeWordsWithAI(moment, moment.voice, { caption: format !== 'story', forCaption: (format === 'carousel' ? edit.slides : shots).map(photo), forLines: linePhotos }, props.aiKey, run.signal).then(
+    writeWordsWithAI(moment, moment.voice, { caption: format !== 'story', forCaption: (format === 'carousel' ? edit.slides : shots).map(photo), forLines: linePhotos }, run.signal).then(
       (w) => {
         if (run.signal.aborted) return
         setAiState({ working: false, error: '' })
@@ -93,12 +95,12 @@ export default function Finish(props: {
       (e) => {
         if (run.signal.aborted) return
         setAiState({ working: false, error: aiErrorText(e) })
-        if (!words) setUseAI(false)
+        if (!words) setPlain(true)
       },
     )
     return () => run.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [useAI, voiceKey, aiRound, props.aiKey])
+  }, [useAI, voiceKey, aiRound])
 
   /** A frame's sticker: the AI's line when there is one, else the chapter's own. */
   const stickerAt = (i: number) => (i > 0 ? words?.lines[i - 1] : '') || props.frames[i].sticker
@@ -300,13 +302,13 @@ export default function Finish(props: {
           : m.save
   const details = usedDetails(moment)
   const aiProps = {
-    hasKey: !!props.aiKey,
+    hasKey: props.aiOn,
     on: !!words,
     working: aiState.working,
     error: aiState.error,
-    onWrite: () => (useAI ? setAiRound((r) => r + 1) : setUseAI(true)),
+    onWrite: () => (useAI ? setAiRound((r) => r + 1) : setPlain(false)),
     onOff: () => {
-      setUseAI(false)
+      setPlain(true)
       setWords(null)
       setAiState({ working: false, error: '' })
     },

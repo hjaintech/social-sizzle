@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { loadEnv, type Connect, type Plugin } from 'vite'
+import { captions } from './captions'
 import { details } from './details'
 import { upright } from './upright'
 import { BadRequest, type AiRoute, type AnthropicClient } from './types'
@@ -16,7 +17,7 @@ import { BadRequest, type AiRoute, type AnthropicClient } from './types'
  * The browser side calls it with callAI('<route>', body) from src/ai/client.ts.
  */
 
-const ROUTES: Record<string, AiRoute> = { details, upright }
+const ROUTES: Record<string, AiRoute> = { captions, details, upright }
 
 /** Largest request body accepted, in bytes. Eight 360px previews fit well inside. */
 const MAX_BODY = 2_000_000

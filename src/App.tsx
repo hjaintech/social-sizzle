@@ -377,8 +377,7 @@ export default function App() {
       title={title}
       frames={frames}
       byId={byId}
-      // captions move to the server-side key in their own change; until then they stay off
-      aiKey=""
+      aiOn={aiOn}
       onVoice={(voice) => setMoment({ ...moment, voice })}
       onBack={back}
       onRestart={restart}
