@@ -192,12 +192,11 @@ export default function Finish(props: {
   }, [])
 
   // new words on the frames mean new files: stills are made again, a reel waits for a new tap
-  const firstWords = useRef(true)
+  // compared by value, not by a first-run flag: dev mode runs every effect twice
+  const lastWords = useRef(words)
   useEffect(() => {
-    if (firstWords.current) {
-      firstWords.current = false
-      return
-    }
+    if (lastWords.current === words) return
+    lastWords.current = words
     if (format === 'story') void build()
     else if (format === 'reel') {
       buildRun.current++
@@ -285,13 +284,14 @@ export default function Finish(props: {
     }
   }
 
+  const slideClips = edit.slides.filter((id) => byId.get(id)?.clip).length
   const storyClips = props.frames.filter((f) => byId.get(f.photoId)?.clip).length
   const cover = byId.get(format === 'post' ? edit.hero : format === 'carousel' ? edit.slides[0] : format === 'story' ? props.frames[0]?.photoId : shots[0])
   const meta: Record<Format, { heading: string; title: string; desc: string; save: string; w: number; h: number }> = {
     reel: { heading: 'Ready to', title: `Reel · ${clock(tl.total)}`, desc: `${reel.length} shots in ${edit.chapters.length} chapters, ${withMusic ? `with ${musicLabel(edit.music)}` : 'no music'}`, save: 'Save reel', w: 96, h: 170 },
-    story: { heading: 'Story,', title: `Story · ${props.frames.length} frames`, desc: storyClips ? `Stickers on. ${storyClips} frame${storyClips > 1 ? 's play' : ' plays'} as a short clip` : '5 s each, stickers on', save: `Save ${props.frames.length} frames`, w: 96, h: 170 },
-    carousel: { heading: 'Carousel,', title: `Seamless carousel · ${collage.slides} slides`, desc: `One collage across the slides, ${edit.square ? '1:1' : '4:5'}, cover carries the title`, save: `Save ${collage.slides} slides`, w: 96, h: edit.square ? 96 : 120 },
-    post: { heading: 'Post,', title: `Photo post · ${shape.label}`, desc: photo(edit.hero).clip ? 'A still from your clip, in its own shape' : 'Your hero shot, in its own shape', save: 'Save photo', w: shape.aspect > 1 ? 120 : 96, h: Math.round((shape.aspect > 1 ? 120 : 96) / shape.aspect) },
+    story: { heading: 'Story,', title: `Story · ${props.frames.length} frames`, desc: storyClips ? `Stickers on. ${storyClips} frame${storyClips > 1 ? 's play' : ' plays'} as a short video` : '5 s each, stickers on', save: `Save ${props.frames.length} frames`, w: 96, h: 170 },
+    carousel: { heading: 'Carousel,', title: `Seamless carousel · ${collage.slides} slides`, desc: `One collage across the slides, ${edit.square ? '1:1' : '4:5'}, cover carries the title${slideClips ? `. ${slideClips === 1 ? 'A video shows' : `${slideClips} videos show`} as a still frame` : ''}`, save: `Save ${collage.slides} slides`, w: 96, h: edit.square ? 96 : 120 },
+    post: { heading: 'Post,', title: `Photo post · ${shape.label}`, desc: photo(edit.hero).clip ? 'A still frame from your video: a post cannot play video here' : 'Your hero shot, in its own shape', save: 'Save photo', w: shape.aspect > 1 ? 120 : 96, h: Math.round((shape.aspect > 1 ? 120 : 96) / shape.aspect) },
   }
   const m = meta[format]
   const noun = m.save.replace(/^Save /, '')

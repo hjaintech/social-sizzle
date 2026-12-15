@@ -99,7 +99,7 @@ export default function Arrange(props: {
     )
     const pairs = reel.filter((r) => r.length > 1).length
     const clips = reel.filter((r) => byId.get(r[0])?.clip).length
-    sub = `Strongest shot opens, then the story in order. Each shot holds about 2 seconds and cuts on the beat.${clips ? (clips > 1 ? ` Each of your ${clips} clips plays its best few seconds.` : ' Your clip plays its best few seconds.') : ''} Wide shots stay wide.`
+    sub = `Strongest shot opens, then the story in order. Each shot holds about 2 seconds and cuts on the beat.${clips ? (clips > 1 ? ` Each of your ${clips} videos plays its best few seconds.` : ' Your video plays its best few seconds.') : ''} Wide shots stay wide.`
     note = `${reel.length} shots · ${clock(tl.total)} · 9:16 reel`
     body = (
       <>
