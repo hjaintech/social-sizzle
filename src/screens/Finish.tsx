@@ -9,6 +9,8 @@ import { reelShots, shotFramings, timeline } from '../lib/reel'
 import { musicLabel, reelAudio } from '../lib/music'
 import { CollageView, Cta, Framed, Seg, Shell } from '../ui'
 import type { Edit } from '../App'
+import { writeWordsWithAI, type AiWords } from '../ai/captions'
+import { aiErrorText } from '../ai/detailsGuess'
 
 type Out = Array<{ blob: Blob; name: string }>
 
@@ -22,6 +24,8 @@ export default function Finish(props: {
   title: string
   frames: Array<{ photoId: string; sticker: string; label: string }>
   byId: Map<string, Photo>
+  /** the user's own Anthropic key, '' when none */
+  aiKey: string
   onVoice: (v: Voice) => void
   onBack: () => void
   onRestart: () => void
@@ -33,6 +37,12 @@ export default function Finish(props: {
   const tl = useMemo(() => timeline(reel), [reel])
   const withMusic = edit.music.kind !== 'none'
   const generated = writeCaption(moment, moment.voice)
+  // with AI available the words are written by it straight away; the written
+  // caption stays as the fallback and one tap away
+  const [useAI, setUseAI] = useState(!!props.aiKey)
+  const [words, setWords] = useState<AiWords | null>(null)
+  const [aiState, setAiState] = useState<{ working: boolean; error: string }>({ working: false, error: '' })
+  const [aiRound, setAiRound] = useState(0)
   const [caption, setCaption] = useState(generated)
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState<number | null>(null)
@@ -58,20 +68,52 @@ export default function Finish(props: {
   const phone = useMemo(() => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches, [])
   // a new voice rewrites the caption; typing by hand is kept until then
   useEffect(() => {
-    setCaption(generated)
-  }, [generated])
+    setCaption(words?.caption || generated)
+  }, [generated, words])
 
   const tags = hashtags(moment)
-  const words = storyWords(moment)
+  const storyText = storyWords(moment)
+
+  // story frames between the title frame and the closer carry a line each
+  const midFrames = props.frames.slice(1, props.frames.length > 2 ? -1 : undefined)
+  // a new voice asks again; a story has no caption, so its voice does not matter
+  const voiceKey = format === 'story' ? '' : moment.voice
+  useEffect(() => {
+    if (!useAI || !props.aiKey) return
+    const run = new AbortController()
+    setAiState({ working: true, error: '' })
+    const linePhotos = format === 'reel' ? reel.slice(1).map((s) => s.map(photo)) : format === 'story' ? midFrames.map((f) => [photo(f.photoId)]) : []
+    writeWordsWithAI(moment, moment.voice, { caption: format !== 'story', forCaption: (format === 'carousel' ? edit.slides : shots).map(photo), forLines: linePhotos }, props.aiKey, run.signal).then(
+      (w) => {
+        if (run.signal.aborted) return
+        setAiState({ working: false, error: '' })
+        // reel lines line up with the shots; the hook shot carries the title instead
+        setWords(format === 'reel' ? { ...w, lines: ['', ...w.lines] } : w)
+      },
+      (e) => {
+        if (run.signal.aborted) return
+        setAiState({ working: false, error: aiErrorText(e) })
+        if (!words) setUseAI(false)
+      },
+    )
+    return () => run.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useAI, voiceKey, aiRound, props.aiKey])
+
+  /** A frame's sticker: the AI's line when there is one, else the chapter's own. */
+  const stickerAt = (i: number) => (i > 0 ? words?.lines[i - 1] : '') || props.frames[i].sticker
+  const reelLines = format === 'reel' ? (words?.lines ?? []) : []
   const url = (id: string) => byId.get(id)!.url
   const photo = (id: string) => byId.get(id)!
   const tall = (id: string) => frame(photo(id), 9 / 16, { allowFit: true })
   const collage = useMemo(() => layoutCollage(edit.slides.map((id) => byId.get(id)!), edit.square ? 1080 : 1350), [edit.slides, edit.square, byId])
   const shape = postShape(photo(edit.hero))
 
+  const buildRun = useRef(0)
   async function build(): Promise<Out | null> {
     // before any await: the tap must still count when the audio starts
     const ac = format === 'reel' && withMusic ? unlockAudio() : null
+    const gen = ++buildRun.current
     setError('')
     setSaved('')
     setBusy(0)
@@ -90,6 +132,7 @@ export default function Finish(props: {
           reelAudio(edit.music, tl.total),
           setBusy,
           ac,
+          reelLines,
         )
         files = [{ blob: out.blob, name: `reel.${out.ext}` }]
         setWebm(!out.instagramReady)
@@ -97,7 +140,7 @@ export default function Finish(props: {
         for (let i = 0; i < props.frames.length; i++) {
           const f = props.frames[i]
           const last = i === props.frames.length - 1 && props.frames.length > 2
-          const overlay = i === 0 ? { title: words.title } : { sticker: last ? words.closer : f.sticker }
+          const overlay = i === 0 ? { title: storyText.title } : { sticker: last ? storyText.closer : stickerAt(i) }
           files.push({ blob: await renderStill(url(f.photoId), tall(f.photoId), 1080, 1920, overlay), name: `story-${i + 1}.jpg` })
           setBusy((i + 1) / props.frames.length)
         }
@@ -116,14 +159,16 @@ export default function Finish(props: {
       } else {
         files = [{ blob: await renderStill(url(edit.hero), frame(photo(edit.hero), shape.aspect), shape.w, shape.h), name: 'post.jpg' }]
       }
+      // a newer build (new AI words) replaces this one
+      if (gen !== buildRun.current) return null
       setOut(files)
       return files
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Export failed.')
+      if (gen === buildRun.current) setError(e instanceof Error ? e.message : 'Export failed.')
       return null
     } finally {
       void lock?.release().catch(() => {})
-      setBusy(null)
+      if (gen === buildRun.current) setBusy(null)
     }
   }
 
@@ -136,6 +181,22 @@ export default function Finish(props: {
     void build()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // new words on the frames mean new files: stills are made again, a reel waits for a new tap
+  const firstWords = useRef(true)
+  useEffect(() => {
+    if (firstWords.current) {
+      firstWords.current = false
+      return
+    }
+    if (format === 'story') void build()
+    else if (format === 'reel') {
+      buildRun.current++
+      setBusy(null)
+      setOut(null)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [words])
 
   const shareable = (files: Out) => {
     try {
@@ -238,6 +299,18 @@ export default function Finish(props: {
           ? `Share ${noun}`
           : m.save
   const details = usedDetails(moment)
+  const aiProps = {
+    hasKey: !!props.aiKey,
+    on: !!words,
+    working: aiState.working,
+    error: aiState.error,
+    onWrite: () => (useAI ? setAiRound((r) => r + 1) : setUseAI(true)),
+    onOff: () => {
+      setUseAI(false)
+      setWords(null)
+      setAiState({ working: false, error: '' })
+    },
+  }
 
   return (
     <Shell
@@ -307,29 +380,37 @@ export default function Finish(props: {
           <div>
             <div className="kv">
               <span className="eyebrow">Title frame</span>
-              <b>{words.title}</b>
+              <b>{storyText.title}</b>
             </div>
             <div className="kv">
               <span className="eyebrow">Stickers</span>
-              <b>{[...new Set(props.frames.slice(1, props.frames.length > 2 ? -1 : undefined).map((f) => f.sticker))].join(' · ') || 'None'}</b>
+              <b>{[...new Set(midFrames.map((_, i) => stickerAt(i + 1)))].join(' · ') || 'None'}</b>
             </div>
             {props.frames.length > 2 && (
               <div className="kv">
                 <span className="eyebrow">Closer, question box</span>
-                <b>{words.closer}</b>
+                <b>{storyText.closer}</b>
               </div>
             )}
           </div>
-          <Built details={details} />
+          {midFrames.length > 0 && <AiWrite {...aiProps} what="stickers" />}
+          <Built details={details} photos={!!words} />
         </section>
       ) : (
         <section className="card">
           <Seg label="Caption voice" value={moment.voice} options={[['warm', 'Warm'], ['short', 'Short'], ['guide', 'Guide']]} onChange={props.onVoice} />
           <textarea className="input" aria-label="Caption" value={caption} onChange={(e) => setCaption(e.target.value)} />
+          <AiWrite {...aiProps} what={format === 'reel' ? 'caption and shot lines' : 'caption'} />
+          {format === 'reel' && reelLines.some(Boolean) && (
+            <div className="kv">
+              <span className="eyebrow">Lines on the shots</span>
+              <b>{reelLines.filter(Boolean).join(' · ')}</b>
+            </div>
+          )}
           <button className={`btn${copied ? '' : ' butter'}`} style={copied ? { background: 'var(--lime)' } : undefined} onClick={() => void copy()}>
             {copied ? 'Copied. Paste it in Instagram' : 'Copy caption'}
           </button>
-          <Built details={details} />
+          <Built details={details} photos={!!words} />
           <div className="small">{tags.join(' ')}</div>
         </section>
       )}
@@ -337,10 +418,37 @@ export default function Finish(props: {
   )
 }
 
-function Built(props: { details: string[] }) {
+/** AI writing controls. Without AI in this app, nothing shows. */
+function AiWrite(props: { what: string; hasKey: boolean; on: boolean; working: boolean; error: string; onWrite: () => void; onOff: () => void }) {
+  if (!props.hasKey) return null
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <div className="row wrap" style={{ gap: 6 }}>
+        <button className="link" onClick={props.onWrite} disabled={props.working}>
+          {props.working ? `Writing a quirky ${props.what}...` : props.on ? 'Write another' : `Write a quirky ${props.what} with AI`}
+        </button>
+        {props.on && !props.working && (
+          <button className="link" onClick={props.onOff}>
+            Use the plain one
+          </button>
+        )}
+      </div>
+      {props.error && (
+        <p className="small" role="status" style={{ margin: 0 }}>
+          AI writing did not work: {props.error}
+        </p>
+      )}
+      <p className="small" style={{ margin: 0 }}>
+        AI sees small previews of your photos and your details. No locations or full-size photos leave the device.
+      </p>
+    </div>
+  )
+}
+
+function Built(props: { details: string[]; photos?: boolean }) {
   return (
     <>
-      <p className="eyebrow">Built from the details</p>
+      <p className="eyebrow">{props.photos ? 'Built from the details and the photos' : 'Built from the details'}</p>
       <ul className="tags">
         {props.details.map((d, i) => (
           <li key={d} className="tag" style={{ background: TINTS[i % TINTS.length], fontSize: 12 }}>

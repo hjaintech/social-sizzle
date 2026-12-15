@@ -140,7 +140,7 @@ export function aiErrorText(e: unknown): string {
   const status = (e as { status?: number })?.status
   if (status === 401) return 'That key was not accepted. Check it and try again.'
   if (status === 429) return 'Too many requests right now. Try again in a minute.'
-  if (status === 529 || (status ?? 0) >= 500) return 'The AI service is busy. Your first guess still stands.'
+  if (status === 529 || (status ?? 0) >= 500) return 'The AI service is busy. Try again in a minute.'
   if (e instanceof Error && e.name === 'AbortError') return ''
   if (e instanceof Error && /fetch|network/i.test(e.message)) return 'Could not reach the AI service. Check your connection.'
   return e instanceof Error ? e.message : 'The AI guess did not work.'
