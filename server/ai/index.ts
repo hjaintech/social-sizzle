@@ -52,7 +52,7 @@ function visitor(req: IncomingMessage): string {
   return String(h['cf-connecting-ip'] ?? h['x-forwarded-for'] ?? req.socket.remoteAddress ?? '?').split(',')[0].trim()
 }
 
-function middleware(getKey: () => string): Connect.NextHandleFunction {
+function middleware(getKey: () => string, getWorkspace: () => string): Connect.NextHandleFunction {
   let client: AnthropicClient | null = null
   let clientKey = ''
   const hits = new Map<string, number[]>()
@@ -75,11 +75,13 @@ function middleware(getKey: () => string): Connect.NextHandleFunction {
 
     try {
       const body = JSON.parse(await readBody(req)) as unknown
-      if (!client || clientKey !== key) {
+      const workspace = getWorkspace()
+      if (!client || clientKey !== key + workspace) {
         // loaded on first use, so the app still starts if the SDK is missing
         const { default: Anthropic } = await import('@anthropic-ai/sdk')
-        client = new Anthropic({ apiKey: key })
-        clientKey = key
+        // a key not scoped to one workspace must name the workspace on every request
+        client = new Anthropic({ apiKey: key, defaultHeaders: workspace ? { 'anthropic-workspace-id': workspace } : undefined })
+        clientKey = key + workspace
       }
       send(res, 200, await route(client, body))
     } catch (e) {
@@ -101,16 +103,19 @@ function middleware(getKey: () => string): Connect.NextHandleFunction {
 
 export function aiServer(): Plugin {
   let key = ''
+  let workspace = ''
   return {
     name: 'ai-server',
     config(_, { mode }) {
-      key = (loadEnv(mode, process.cwd(), '').ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_API_KEY ?? '').trim()
+      const env = loadEnv(mode, process.cwd(), '')
+      key = (env.ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_API_KEY ?? '').trim()
+      workspace = (env.ANTHROPIC_WORKSPACE_ID ?? process.env.ANTHROPIC_WORKSPACE_ID ?? '').trim()
     },
     configureServer(server) {
-      server.middlewares.use('/api/ai', middleware(() => key))
+      server.middlewares.use('/api/ai', middleware(() => key, () => workspace))
     },
     configurePreviewServer(server) {
-      server.middlewares.use('/api/ai', middleware(() => key))
+      server.middlewares.use('/api/ai', middleware(() => key, () => workspace))
     },
   }
 }
