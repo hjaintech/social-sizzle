@@ -1,6 +1,7 @@
 import type { GeoPoint, Photo } from '../types'
 import { measure } from './analyze'
 import { isHeif, readExif } from './exif'
+import { checkEyes, EYES_EDGE, SKIN_MIN, skinShare } from './eyes'
 import { heicToJpeg } from './heic'
 
 export const MAX_PHOTOS = 300
@@ -56,8 +57,20 @@ export async function photoFromBlob(blob: Blob, name: string, fileTime: number, 
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(img.w * scale))
   canvas.height = Math.max(1, Math.round(img.h * scale))
-  canvas.getContext('2d')!.drawImage(img.src, 0, 0, canvas.width, canvas.height)
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  ctx.drawImage(img.src, 0, 0, canvas.width, canvas.height)
+  // the face model needs more pixels than the thumbnail; only for photos with people in them
+  let faceView: HTMLCanvasElement | undefined
+  if (skinShare(ctx.getImageData(0, 0, canvas.width, canvas.height).data) >= SKIN_MIN) {
+    const s = Math.min(1, EYES_EDGE / Math.max(img.w, img.h))
+    faceView = document.createElement('canvas')
+    faceView.width = Math.max(1, Math.round(img.w * s))
+    faceView.height = Math.max(1, Math.round(img.h * s))
+    faceView.getContext('2d')!.drawImage(img.src, 0, 0, faceView.width, faceView.height)
+  }
   img.close()
+  const f = measure(canvas, canvas.width, canvas.height)
+  if (faceView) f.eyes = await checkEyes(faceView)
   return {
     id: 'p' + nextId++,
     name,
@@ -68,7 +81,7 @@ export async function photoFromBlob(blob: Blob, name: string, fileTime: number, 
     takenAt: exif.takenAt ?? fileTime,
     hasCaptureTime: exif.takenAt !== undefined,
     geo: exif.geo,
-    f: measure(canvas, canvas.width, canvas.height),
+    f,
   }
 }
 

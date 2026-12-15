@@ -20,6 +20,15 @@ export interface Features {
   colorfulness: number
   /** where the eye goes: a coarse grid over the photo, background near 0 */
   saliency: Saliency
+  /** faces and shut eyes, when the photo looked like it had people in it and the check ran */
+  eyes?: Eyes
+}
+
+/** Counts over the faces big enough to matter: at least a third the size of the largest. */
+export interface Eyes {
+  faces: number
+  /** of those, how many have both eyes shut */
+  closed: number
 }
 
 /** Row-major grid with the photo's own aspect, `cols` across by `rows` down. */
@@ -48,9 +57,11 @@ export interface Photo {
 /**
  * Why a photo is not in the picks. There is no cap on how many are kept:
  * a photo is only set aside for a reason that can be shown.
- * lookalike: a near copy of a kept shot. dropped: the user took it out.
+ * lookalike: a near copy of a kept shot. eyes: someone's eyes are shut (a
+ * lookalike with eyes open is kept instead, or every face in it blinked).
+ * dropped: the user took it out.
  */
-export type AsideReason = 'lookalike' | 'blurry' | 'dark' | 'dropped'
+export type AsideReason = 'lookalike' | 'blurry' | 'dark' | 'eyes' | 'dropped'
 
 export interface LookGroup {
   id: string
