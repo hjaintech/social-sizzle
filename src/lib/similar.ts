@@ -25,13 +25,18 @@ function load(): Promise<Embedder> {
   return model
 }
 
+/** Starts loading the model now, so the first photo does not wait for it. */
+export function warmEmbedder(): Promise<unknown> {
+  return load().catch(() => undefined)
+}
+
 let queue: Promise<unknown> = Promise.resolve()
 
 /**
  * A unit-length fingerprint of what the picture shows. Undefined when the model
  * cannot load, so lookalikes fall back to the pixel hash.
  */
-export function embed(src: HTMLCanvasElement): Promise<Float32Array | undefined> {
+export function embed(src: HTMLCanvasElement | OffscreenCanvas | ImageBitmap): Promise<Float32Array | undefined> {
   const run = queue.then(async () => {
     try {
       const v = (await load()).embed(src).embeddings[0]?.floatEmbedding

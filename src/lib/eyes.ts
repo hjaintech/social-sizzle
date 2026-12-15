@@ -6,6 +6,7 @@
  */
 import type { Eyes } from '../types'
 import modelUrl from '../assets/face_landmarker.task?url'
+import { warmEmbedder } from './similar'
 import wasmLoaderPath from '@mediapipe/tasks-vision/vision_wasm_internal.js?url'
 import wasmBinaryPath from '@mediapipe/tasks-vision/vision_wasm_internal.wasm?url'
 
@@ -20,7 +21,8 @@ const SHUT = 0.5
 
 let model: Promise<Landmarker> | undefined
 function load(): Promise<Landmarker> {
-  model ??= import('@mediapipe/tasks-vision').then(({ FaceLandmarker }) =>
+  // after the embedder, which fetches the same runtime: two fetches at once would both download it
+  model ??= Promise.all([import('@mediapipe/tasks-vision'), warmEmbedder()]).then(([{ FaceLandmarker }]) =>
     FaceLandmarker.createFromOptions(
       { wasmLoaderPath, wasmBinaryPath },
       {
@@ -34,6 +36,11 @@ function load(): Promise<Landmarker> {
   )
   model.catch(() => (model = undefined))
   return model
+}
+
+/** Starts loading the model now, so the first photo of people does not wait for it. */
+export function warmFaces(): Promise<unknown> {
+  return load().catch(() => undefined)
 }
 
 /**
@@ -65,7 +72,7 @@ let queue: Promise<unknown> = Promise.resolve()
  * Finds faces and whether their eyes are shut. Returns undefined when the
  * model cannot load, so a failure only means the check is skipped.
  */
-export function checkEyes(src: HTMLCanvasElement): Promise<Eyes | undefined> {
+export function checkEyes(src: HTMLCanvasElement | OffscreenCanvas | ImageBitmap): Promise<Eyes | undefined> {
   const run = queue.then(async () => {
     try {
       return judge(await load(), src)
@@ -77,7 +84,7 @@ export function checkEyes(src: HTMLCanvasElement): Promise<Eyes | undefined> {
   return run
 }
 
-function judge(lm: Landmarker, src: HTMLCanvasElement): Eyes {
+function judge(lm: Landmarker, src: HTMLCanvasElement | OffscreenCanvas | ImageBitmap): Eyes {
   const res = lm.detect(src)
   const faces = res.faceLandmarks.map((pts, i) => {
     let x0 = 1

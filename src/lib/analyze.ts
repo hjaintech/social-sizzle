@@ -1,12 +1,13 @@
 import type { Features, Saliency } from '../types'
+import { ctx2d, makeCanvas, type Canvas } from './canvas'
 
-let scratch: HTMLCanvasElement | null = null
+let scratch: Canvas | null = null
 
 function pixels(src: CanvasImageSource, w: number, h: number): Uint8ClampedArray {
-  scratch ??= document.createElement('canvas')
+  scratch ??= makeCanvas(w, h)
   scratch.width = w
   scratch.height = h
-  const ctx = scratch.getContext('2d', { willReadFrequently: true })!
+  const ctx = ctx2d(scratch, { willReadFrequently: true })
   ctx.drawImage(src, 0, 0, w, h)
   return ctx.getImageData(0, 0, w, h).data
 }
