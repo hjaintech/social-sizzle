@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Photo } from '../types'
-import { ingestFiles, MAX_PHOTOS } from '../lib/ingest'
+import { ingestFiles, MAX_PHOTOS, warmUp } from '../lib/ingest'
 import { makeSample, type SampleId } from '../lib/sample'
 import { Cta, Shell, Thumb } from '../ui'
 
@@ -10,14 +10,29 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
   const [notice, setNotice] = useState('')
   const [over, setOver] = useState(false)
   const [help, setHelp] = useState(false)
+  /** photos read so far from the selection being added, shown as they come */
+  const [incoming, setIncoming] = useState<Photo[]>([])
   const { photos } = props
   const empty = !photos.length && !progress
+  const shown = incoming.length ? [...photos, ...incoming] : photos
+
+  // the models and import workers take a while to start, so they start while this screen is up
+  useEffect(() => {
+    const t = setTimeout(warmUp, 400)
+    return () => clearTimeout(t)
+  }, [])
 
   async function add(files: File[]) {
     if (!files.length || progress) return
     setNotice('')
-    const result = await ingestFiles(files, (done, total) => setProgress({ done, total }))
+    setIncoming([])
+    const result = await ingestFiles(
+      files,
+      (done, total) => setProgress({ done, total }),
+      (p) => setIncoming((prev) => [...prev, p]),
+    )
     setProgress(null)
+    setIncoming([])
     const all = [...photos, ...result.photos].sort((a, b) => a.takenAt - b.takenAt)
     const notes: string[] = []
     if (result.skippedVideos) notes.push(`${result.skippedVideos} video${result.skippedVideos > 1 ? 's' : ''} skipped.`)
@@ -59,7 +74,7 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
       </h1>
 
       <section
-        className={`card drop${over ? ' over' : ''}${photos.length ? '' : ' empty'}`}
+        className={`card drop${over ? ' over' : ''}${shown.length ? '' : ' empty'}`}
         onDragOver={(e) => {
           e.preventDefault()
           setOver(true)
@@ -71,26 +86,28 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
           void add(Array.from(e.dataTransfer.files))
         }}
       >
-        {photos.length > 0 && (
+        {shown.length > 0 && (
           <>
             <div className="row between" style={{ width: '100%', textAlign: 'left' }}>
               <div>
-                <div style={{ fontWeight: 800, fontSize: 17 }}>{addedLine(photos)}</div>
+                <div style={{ fontWeight: 800, fontSize: 17 }}>{addedLine(shown)}</div>
               </div>
-              <button className="link" onClick={() => props.onPhotos([])}>
-                Clear
-              </button>
+              {!progress && (
+                <button className="link" onClick={() => props.onPhotos([])}>
+                  Clear
+                </button>
+              )}
             </div>
             <div className="grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', width: '100%' }}>
-              {photos.slice(0, photos.length > 16 ? 15 : 16).map((p) => (
+              {shown.slice(0, shown.length > 16 ? 15 : 16).map((p) => (
                 <Thumb key={p.id} photo={p} />
               ))}
-              {photos.length > 16 && <div className="more">+{photos.length - 15}</div>}
+              {shown.length > 16 && <div className="more">+{shown.length - 15}</div>}
             </div>
           </>
         )}
         {progress ? (
-          <div className="stack" style={{ width: '100%', margin: 'auto 0', padding: photos.length ? 0 : 24 }}>
+          <div className="stack" style={{ width: '100%', margin: shown.length ? 'auto 0 0' : 'auto 0', padding: shown.length ? 0 : 24 }}>
             <div className="small">
               Reading… {progress.done}/{progress.total}
             </div>

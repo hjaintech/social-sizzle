@@ -1,16 +1,17 @@
 import type { GeoPoint, Photo, Turn, TurnBy } from '../types'
-import { measure } from './analyze'
+import { release } from './canvas'
 import { isHeif, readExif, type ExifInfo } from './exif'
-import { checkEyes, EYES_EDGE, SKIN_MIN, skinShare } from './eyes'
-import { embed } from './similar'
+import { checkEyes, warmFaces } from './eyes'
+import { embed, warmEmbedder } from './similar'
 import { heicToJpeg } from './heic'
+import { canDrawOffscreen, firstTurn, prepare, type Prepared } from './prepare'
+import type { PhotoJob, PhotoReply } from './photo.worker'
 import { clipFromFile, isVideo } from './video'
-import { drawTurned, isStraight, orientationHonored, STRAIGHT, tiltFix, turnedSize, type Decoded } from './upright'
+import { isStraight, orientationHonored, STRAIGHT, type Decoded } from './upright'
 
 export const MAX_PHOTOS = 300
 /** Clips are read one at a time and each takes a few seconds, so fewer are taken. */
 export const MAX_CLIPS = 30
-const THUMB_EDGE = 360
 
 let nextId = 1
 
@@ -55,64 +56,54 @@ async function decodeAny(blob: Blob) {
   }
 }
 
-/** Turns one image blob into a Photo: thumbnail, measurements, time and place, turned upright. */
+/** Turns one image blob into a Photo on the page: thumbnail, measurements, time and place, turned upright. */
 export async function photoFromBlob(blob: Blob, name: string, fileTime: number, known?: KnownMeta): Promise<Photo> {
   const [exif, { img, source }] = await Promise.all([known ? Promise.resolve<ExifInfo>(known) : readExif(blob), decodeAny(blob)])
+  let prepared: Prepared
   try {
     // HEIC carries its turn in the container, which the decoder applies; its EXIF tag is not used
     const tag = source === blob ? (exif.orientation ?? 1) : 1
     const byHand = tag !== 1 && !(await orientationHonored(decode)) ? tag : 1
-    let turn: Turn = { ...STRAIGHT, exif: byHand }
-    const tilt = tiltFix(drawTurned(img.src, img.w, img.h, turn, THUMB_EDGE))
-    if (tilt) turn = { ...turn, tilt }
-    const meta = {
-      id: 'p' + nextId++,
-      name,
-      takenAt: exif.takenAt ?? fileTime,
-      hasCaptureTime: exif.takenAt !== undefined,
-      geo: exif.geo,
-    }
-    return await build(source, img, turn, tilt ? 'photo' : 'camera', meta)
+    const { turn, by } = firstTurn(img, byHand)
+    prepared = await prepare(img, turn, by)
   } finally {
     img.close()
   }
+  return finish(prepared, metaOf(name, fileTime, exif), URL.createObjectURL(source))
 }
 
 type Meta = Pick<Photo, 'id' | 'name' | 'takenAt' | 'hasCaptureTime' | 'geo'>
 
-/** Long edge of a turned copy. Instagram never shows more than 1080 across. */
-const TURNED_EDGE = 4096
+function metaOf(name: string, fileTime: number, exif: ExifInfo): Meta {
+  return { id: 'p' + nextId++, name, takenAt: exif.takenAt ?? fileTime, hasCaptureTime: exif.takenAt !== undefined, geo: exif.geo }
+}
 
-async function build(blob: Blob, img: Decoded, turn: Turn, by: TurnBy, meta: Meta, original?: string): Promise<Photo> {
-  const thumb = drawTurned(img.src, img.w, img.h, turn, THUMB_EDGE)
-  const size = turnedSize(img.w, img.h, turn)
-  const straight = isStraight(turn)
-  const source = original ?? URL.createObjectURL(blob)
-  let url = source
-  if (!straight) {
-    // the turned copy is what every screen and export draws, so they all agree
-    const full = drawTurned(img.src, img.w, img.h, turn, TURNED_EDGE)
-    url = URL.createObjectURL(await new Promise<Blob>((resolve, reject) => full.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not turn photo'))), 'image/jpeg', 0.92)))
-    full.width = full.height = 0
+/**
+ * The last step of reading a photo, always on the page: the two on-device
+ * models (picture fingerprint, closed eyes), then the Photo itself.
+ * `source` is the object URL of the file as imported.
+ */
+async function finish(p: Prepared, meta: Meta, source: string): Promise<Photo> {
+  const f = { ...p.f }
+  try {
+    f.look = await embed(p.look)
+    if (p.eyesView) f.eyes = await checkEyes(p.eyesView)
+  } finally {
+    for (const c of [p.look, p.eyesView]) {
+      if (c && 'close' in c) c.close()
+      else if (c) release(c)
+    }
   }
-  const f = measure(thumb, thumb.width, thumb.height)
-  f.look = await embed(thumb)
-  // closed eyes: the face model needs more pixels than the thumbnail, and runs only for photos with people in them
-  const px = thumb.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, thumb.width, thumb.height).data
-  if (skinShare(px) >= SKIN_MIN) {
-    const view = drawTurned(img.src, img.w, img.h, turn, EYES_EDGE)
-    f.eyes = await checkEyes(view)
-    view.width = view.height = 0
-  }
+  const straight = isStraight(p.turn)
   return {
     ...meta,
-    url,
-    thumb: thumb.toDataURL('image/jpeg', 0.72),
-    width: size.w,
-    height: size.h,
+    url: p.turned ? URL.createObjectURL(p.turned) : source,
+    thumb: p.thumb,
+    width: p.width,
+    height: p.height,
     f,
     // a user's choice is kept even when it is "as shot", so no later check overrides it
-    upright: straight && by !== 'you' ? undefined : { turn, by, original: source },
+    upright: straight && p.by !== 'you' ? undefined : { turn: p.turn, by: p.by, original: source },
   }
 }
 
@@ -124,13 +115,15 @@ export async function turnPhoto(photo: Photo, turn: Turn, by: TurnBy): Promise<P
   const original = photo.upright?.original ?? photo.url
   const blob = await (await fetch(original)).blob()
   const img = await decode(blob)
+  let prepared: Prepared
   try {
-    const next = await build(blob, img, { ...turn, quarter: ((turn.quarter % 4) + 4) % 4 }, by, photo, original)
-    if (photo.url !== original && photo.url !== next.url) URL.revokeObjectURL(photo.url)
-    return next
+    prepared = await prepare(img, { ...turn, quarter: ((turn.quarter % 4) + 4) % 4 }, by)
   } finally {
     img.close()
   }
+  const next = await finish(prepared, photo, original)
+  if (photo.url !== original && photo.url !== next.url) URL.revokeObjectURL(photo.url)
+  return next
 }
 
 /** The turn a photo is shown with now. */
@@ -146,7 +139,82 @@ export interface IngestResult {
   skippedOther: number
 }
 
-export async function ingestFiles(files: File[], onProgress: (done: number, total: number) => void): Promise<IngestResult> {
+/**
+ * Gets the slow one-off work started before any photo is picked: the two
+ * on-device models (one after the other, since they share a runtime that
+ * would otherwise download twice) and the import workers.
+ */
+export function warmUp(): void {
+  void warmEmbedder().then(warmFaces)
+  pool()
+}
+
+// ---- import workers -------------------------------------------------------
+
+interface Slot {
+  run(file: Blob, known?: KnownMeta): Promise<{ exif: ExifInfo; prepared: Prepared } | null>
+}
+
+let slots: Slot[] | null | undefined
+
+/** Phones short on memory or cores read two photos at a time, others three: each full photo is tens of MB decoded. */
+function poolSize(): number {
+  const nav = navigator as Navigator & { deviceMemory?: number }
+  const lean = (nav.deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4
+  return lean ? 2 : 3
+}
+
+/** The import workers, or null where this browser cannot run them (then photos are read on the page). */
+function pool(): Slot[] | null {
+  if (slots !== undefined) return slots
+  if (typeof Worker === 'undefined' || !canDrawOffscreen()) return (slots = null)
+  try {
+    slots = Array.from({ length: poolSize() }, makeSlot)
+  } catch {
+    slots = null
+  }
+  return slots
+}
+
+function makeSlot(): Slot {
+  let worker: Worker | null = new Worker(new URL('./photo.worker.ts', import.meta.url), { type: 'module' })
+  let jobs = 0
+  const waiting = new Map<number, (r: PhotoReply | null) => void>()
+  worker.onmessage = (e: MessageEvent<PhotoReply>) => {
+    waiting.get(e.data.job)?.(e.data)
+    waiting.delete(e.data.job)
+  }
+  // a worker that cannot start or crashes hands its photos back to the page
+  worker.onerror = () => {
+    worker?.terminate()
+    worker = null
+    waiting.forEach((done) => done(null))
+    waiting.clear()
+  }
+  return {
+    run(file, known) {
+      if (!worker) return Promise.resolve(null)
+      const job = ++jobs
+      return new Promise((resolve) => {
+        waiting.set(job, (r) => resolve(r?.ok ? { exif: r.exif, prepared: r.prepared } : null))
+        worker!.postMessage({ job, file, known } satisfies PhotoJob)
+      })
+    },
+  }
+}
+
+/** One image file to a Photo: read in a worker where it can be, else on the page. */
+async function readOne(slot: Slot | undefined, file: File): Promise<() => Promise<Photo>> {
+  const got = slot ? await slot.run(file) : null
+  if (got) {
+    return () => finish(got.prepared, metaOf(file.name, file.lastModified, got.exif), URL.createObjectURL(file))
+  }
+  const photo = await photoFromBlob(file, file.name, file.lastModified)
+  return async () => photo
+}
+
+export async function ingestFiles(files: File[], onProgress: (done: number, total: number) => void, onPhoto?: (p: Photo) => void): Promise<IngestResult> {
+  warmUp()
   const images = files.filter((f) => !isVideo(f) && (f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(f.name)))
   const videos = files.filter(isVideo)
   const list = images.slice(0, MAX_PHOTOS)
@@ -158,34 +226,44 @@ export async function ingestFiles(files: File[], onProgress: (done: number, tota
   let cursor = 0
   const total = list.length + clips.length
   onProgress(0, total)
-  // a few at a time keeps memory flat on phones; phones short on memory or
-  // cores decode two at a time, since each full photo is tens of MB decoded
-  const nav = navigator as Navigator & { deviceMemory?: number }
-  const lean = (nav.deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4
-  const worker = async () => {
+  const add = (p: Photo) => {
+    photos.push(p)
+    onPhoto?.(p)
+  }
+  // Each lane reads one photo while the models finish the one before it, so
+  // the workers and the page's thread stay busy together. Lanes without a
+  // worker read on the page, a few at a time to keep memory flat on phones.
+  const workers = pool()
+  const lane = async (slot: Slot | undefined) => {
+    let models: Promise<void> = Promise.resolve()
     while (cursor < list.length) {
       const file = list[cursor++]
+      let last: () => Promise<Photo>
       try {
-        photos.push(await photoFromBlob(file, file.name, file.lastModified))
+        last = await readOne(slot, file)
       } catch {
         skippedOther++
+        onProgress(++done, total)
+        continue
       }
-      onProgress(++done, total)
+      await models
+      models = last().then(add, () => void skippedOther++).then(() => onProgress(++done, total))
     }
+    await models
   }
   // clips one at a time, alongside the photos: each holds a video decoder
-  const clipWorker = async () => {
+  const clipLane = async () => {
     for (const file of clips) {
       try {
-        photos.push(await clipFromFile(file, 'p' + nextId++))
+        add(await clipFromFile(file, 'p' + nextId++))
       } catch {
         skippedVideos++
       }
       onProgress(++done, total)
     }
   }
-  const photoWorkers = (lean ? 2 : 3) - (clips.length ? 1 : 0)
-  await Promise.all([clipWorker(), ...Array.from({ length: photoWorkers }, worker)])
+  const lanes = workers ?? Array.from({ length: poolSize() - (clips.length ? 1 : 0) }, () => undefined)
+  await Promise.all([clipLane(), ...lanes.map(lane)])
   photos.sort((a, b) => a.takenAt - b.takenAt)
   return { photos, skippedVideos, skippedOther }
 }

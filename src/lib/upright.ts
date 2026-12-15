@@ -1,4 +1,5 @@
 import type { Turn } from '../types'
+import { ctx2d, makeCanvas, toBlob, type Canvas } from './canvas'
 
 /**
  * Turning photos so they sit upright, all on-device.
@@ -28,13 +29,11 @@ export interface Decoded {
 
 /** A tiny JPEG, 2 wide by 1 tall, tagged "rotate 90 clockwise to view" (orientation 6). */
 async function taggedJpeg(): Promise<Blob> {
-  const c = document.createElement('canvas')
-  c.width = 2
-  c.height = 1
-  const ctx = c.getContext('2d')!
+  const c = makeCanvas(2, 1)
+  const ctx = ctx2d(c)
   ctx.fillStyle = '#808080'
   ctx.fillRect(0, 0, 2, 1)
-  const plain = await new Promise<Blob>((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('no jpeg'))), 'image/jpeg', 0.9))
+  const plain = await toBlob(c, 'image/jpeg', 0.9)
   const bytes = new Uint8Array(await plain.arrayBuffer())
   // APP1 "Exif", big-endian TIFF, one IFD entry: 0x0112 SHORT 1 = 6
   const app1 = new Uint8Array([
@@ -75,16 +74,14 @@ export function turnedSize(w: number, h: number, t: Turn): { w: number; h: numbe
  * Draws `src` (as decoded, `w` by `h`) turned by `t` onto a new canvas whose
  * long edge is at most `maxEdge`.
  */
-export function drawTurned(src: CanvasImageSource, w: number, h: number, t: Turn, maxEdge: number): HTMLCanvasElement {
+export function drawTurned(src: CanvasImageSource, w: number, h: number, t: Turn, maxEdge: number): Canvas {
   const side = t.exif >= 5 && t.exif <= 8
   const w1 = side ? h : w
   const h1 = side ? w : h
   const size = turnedSize(w, h, t)
   const k = Math.min(1, maxEdge / Math.max(size.w, size.h))
-  const out = document.createElement('canvas')
-  out.width = Math.max(1, Math.round(size.w * k))
-  out.height = Math.max(1, Math.round(size.h * k))
-  const ctx = out.getContext('2d')!
+  const out = makeCanvas(Math.max(1, Math.round(size.w * k)), Math.max(1, Math.round(size.h * k)))
+  const ctx = ctx2d(out)
   ctx.imageSmoothingQuality = 'high'
   ctx.translate(out.width / 2, out.height / 2)
   ctx.scale(k, k)
@@ -131,10 +128,10 @@ export interface TiltReading {
  * few tall bins. A round plate on its own adds nothing either way, so it
  * neither causes nor blocks a fix. `c` is a small upright copy of the photo.
  */
-export function readTilt(c: HTMLCanvasElement): TiltReading {
+export function readTilt(c: Canvas): TiltReading {
   const W = c.width
   const H = c.height
-  const px = c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, W, H).data
+  const px = ctx2d(c, { willReadFrequently: true }).getImageData(0, 0, W, H).data
   const g = new Float32Array(W * H)
   for (let i = 0; i < g.length; i++) g[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]
 
@@ -212,7 +209,7 @@ export function readTilt(c: HTMLCanvasElement): TiltReading {
  * clear, long line that lines up much better off level counts, and only when
  * the zoom it costs stays small.
  */
-export function tiltFix(c: HTMLCanvasElement): number {
+export function tiltFix(c: Canvas): number {
   const r = readTilt(c)
   if (Math.abs(r.deg) < 0.75 || Math.abs(r.deg) > MAX_TILT - 0.5) return 0
   if (r.gain < 1.6 || r.line < 0.3) return 0
