@@ -6,13 +6,16 @@ import { frame, postShape } from '../lib/frame'
 import { drawCollage, layoutCollage } from '../lib/collage'
 import { clock } from '../lib/story'
 import { reelShots, shotFramings, timeline } from '../lib/reel'
-import { musicLabel, reelAudio } from '../lib/music'
+import { musicCredit, musicLabel, sliceAudio } from '../lib/music'
+import { audioFor } from '../musicFiles'
 import { AiWait, CollageView, Cta, Framed, Seg, Shell } from '../ui'
 import type { Edit } from '../App'
 import { writeWordsWithAI, type AiWords } from '../ai/captions'
 import { aiErrorText } from '../ai/client'
 
 type Out = Array<{ blob: Blob; name: string }>
+
+const STORY_FRAME_MS = 5000
 
 const TINTS = ['var(--sky)', 'var(--butter)', 'var(--pink-soft)', 'var(--lime)']
 
@@ -26,6 +29,8 @@ export default function Finish(props: {
   byId: Map<string, Photo>
   /** AI is set up for this app: write the words with it straight away */
   aiOn: boolean
+  /** story stickers are still being written from the photos */
+  naming?: boolean
   onVoice: (v: Voice) => void
   onBack: () => void
   onRestart: () => void
@@ -33,9 +38,10 @@ export default function Finish(props: {
 }) {
   const { format, edit, moment, byId } = props
   const shots = edit.chapters.flatMap((c) => c.photoIds)
-  const reel = useMemo(() => reelShots(edit.chapters, byId, edit.pairWide), [edit.chapters, edit.pairWide, byId])
+  const reel = useMemo(() => reelShots(edit.chapters, byId, edit.apart), [edit.chapters, edit.apart, byId])
   const tl = useMemo(() => timeline(reel, byId), [reel, byId])
   const withMusic = edit.music.kind !== 'none'
+  const credit = format === 'reel' || format === 'story' ? musicCredit(edit.music) : ''
   const generated = writeCaption(moment, moment.voice)
   // with AI available the words are written by it straight away; the written
   // caption stays as the fallback and one tap away
@@ -105,13 +111,18 @@ export default function Finish(props: {
   const url = (id: string) => byId.get(id)!.url
   const photo = (id: string) => byId.get(id)!
   const tall = (id: string) => frame(photo(id), 9 / 16, { allowFit: true })
+  /** a story frame runs 5 s, or as long as its clip */
+  const storyFrameMs = (id: string) => {
+    const clip = photo(id).clip
+    return clip ? Math.max(1000, clip.length * 1000) : STORY_FRAME_MS
+  }
   const collage = useMemo(() => layoutCollage(edit.slides.map((id) => byId.get(id)!), edit.square ? 1080 : 1350), [edit.slides, edit.square, byId])
   const shape = postShape(photo(edit.hero))
 
   const buildRun = useRef(0)
   async function build(): Promise<Out | null> {
     // before any await: the tap must still count when the audio starts
-    const ac = format === 'reel' && withMusic ? unlockAudio() : null
+    const ac = (format === 'reel' || format === 'story') && withMusic ? unlockAudio() : null
     const gen = ++buildRun.current
     setError('')
     setSaved('')
@@ -128,7 +139,7 @@ export default function Finish(props: {
           }),
           tl,
           props.title,
-          reelAudio(edit.music, tl.total),
+          audioFor(edit.music, tl.total),
           setBusy,
           ac,
           reelLines,
@@ -136,18 +147,46 @@ export default function Finish(props: {
         files = [{ blob: out.blob, name: `reel.${out.ext}` }]
         setWebm(!out.instagramReady)
       } else if (format === 'story') {
-        for (let i = 0; i < props.frames.length; i++) {
+        // with music, each frame is a video carrying its part of the song, so the frames
+        // play it straight through; a clip's frame runs as long as its clip
+        const n = props.frames.length
+        const lens = props.frames.map((f) => storyFrameMs(f.photoId))
+        const starts = lens.map((_, i) => lens.slice(0, i).reduce((x, y) => x + y, 0))
+        const song = withMusic ? await audioFor(edit.music, starts[n - 1] + lens[n - 1]) : null
+        const canVideo = (await reelPlan(!!song)) !== null
+        for (let i = 0; i < n; i++) {
           const f = props.frames[i]
-          const overlay = i === 0 ? { title: storyText.title } : { sticker: f.sticker }
+          const overlay = { ...(i === 0 ? { title: storyText.title } : { sticker: f.sticker }), credit: i === n - 1 && song ? credit : undefined }
           const clip = photo(f.photoId).clip
-          // a clip's frame plays as a short video, where this browser can record one
-          if (clip && (await reelPlan(false)) !== null) {
-            const v = await recordStoryClip(url(f.photoId), clip, tall(f.photoId), overlay, (p) => setBusy((i + p) / props.frames.length))
+          const part = song ? sliceAudio(song, starts[i], lens[i]) : null
+          const progress = (p: number) => setBusy((i + p) / n)
+          if (clip && canVideo) {
+            const v = await recordStoryClip(url(f.photoId), clip, tall(f.photoId), overlay, progress, part)
             files.push({ blob: v.blob, name: `story-${i + 1}.${v.ext}` })
           } else {
-            files.push({ blob: await renderStill(url(f.photoId), tall(f.photoId), 1080, 1920, overlay), name: `story-${i + 1}.jpg` })
+            const still = await renderStill(url(f.photoId), tall(f.photoId), 1080, 1920, overlay)
+            if (!part || !canVideo) {
+              files.push({ blob: still, name: `story-${i + 1}.jpg` })
+            } else {
+              const stillUrl = URL.createObjectURL(still)
+              try {
+                const one = { starts: [0], lengths: [lens[i]], total: lens[i] }
+                const v = await recordReel(
+                  [[{ url: stillUrl, framing: { mode: 'cover', crop: { x: 0, y: 0, w: 1, h: 1 }, kept: 1 }, still: true }]],
+                  one,
+                  '',
+                  Promise.resolve(part),
+                  progress,
+                  i === 0 ? ac : null,
+                )
+                files.push({ blob: v.blob, name: `story-${i + 1}.${v.ext}` })
+                if (!v.instagramReady) setWebm(true)
+              } finally {
+                URL.revokeObjectURL(stillUrl)
+              }
+            }
           }
-          setBusy((i + 1) / props.frames.length)
+          setBusy((i + 1) / n)
         }
       } else if (format === 'carousel') {
         // one collage, drawn slide by slide at full size
@@ -274,7 +313,7 @@ export default function Finish(props: {
   }
 
   function captionText() {
-    return `${caption.trim()}\n\n${tags.join(' ')}`.trim()
+    return [caption.trim(), credit, tags.join(' ')].filter(Boolean).join('\n\n')
   }
   function flashCopied() {
     setCopied(true)
@@ -295,7 +334,7 @@ export default function Finish(props: {
   const cover = byId.get(format === 'post' ? edit.hero : format === 'carousel' ? edit.slides[0] : format === 'story' ? props.frames[0]?.photoId : shots[0])
   const meta: Record<Format, { heading: string; title: string; desc: string; save: string; w: number; h: number }> = {
     reel: { heading: 'Ready to', title: `Reel · ${clock(tl.total)}`, desc: `${reel.length} shots in ${edit.chapters.length} chapters, ${withMusic ? `with ${musicLabel(edit.music)}` : 'no music'}`, save: 'Save reel', w: 96, h: 170 },
-    story: { heading: 'Story,', title: `Story · ${props.frames.length} frames`, desc: storyClips ? `Stickers on. ${storyClips} frame${storyClips > 1 ? 's play' : ' plays'} as a short video` : '5 s each, stickers on', save: `Save ${props.frames.length} frames`, w: 96, h: 170 },
+    story: { heading: 'Story,', title: `Story · ${props.frames.length} frames`, desc: `${storyClips ? `Stickers on. ${storyClips} frame${storyClips > 1 ? 's play' : ' plays'} as a short video` : '5 s each, stickers on'}, ${withMusic ? `with ${musicLabel(edit.music)}` : 'no music'}`, save: `Save ${props.frames.length} frames`, w: 96, h: 170 },
     carousel: { heading: 'Carousel,', title: `Seamless carousel · ${collage.slides} slides`, desc: `One collage across the slides, ${edit.square ? '1:1' : '4:5'}, cover carries the title${slideClips ? `. ${slideClips === 1 ? 'A video shows' : `${slideClips} videos show`} as a still frame` : ''}`, save: `Save ${collage.slides} slides`, w: 96, h: edit.square ? 96 : 120 },
     post: { heading: 'Post,', title: `Photo post · ${shape.label}`, desc: photo(edit.hero).clip ? 'A still frame from your video: a post cannot play video here' : 'Your hero shot, in its own shape', save: 'Save photo', w: shape.aspect > 1 ? 120 : 96, h: Math.round((shape.aspect > 1 ? 120 : 96) / shape.aspect) },
   }
@@ -400,7 +439,7 @@ export default function Finish(props: {
             </div>
             <div className="kv">
               <span className="eyebrow">Stickers</span>
-              <b>{props.frames.slice(1).map((f) => f.sticker).filter(Boolean).join(' · ') || 'None'}</b>
+              {props.naming ? <AiWait>Writing a sticker for each photo...</AiWait> : <b>{props.frames.slice(1).map((f) => f.sticker).filter(Boolean).join(' · ') || 'None'}</b>}
             </div>
           </div>
           <Built details={details} />
@@ -420,6 +459,7 @@ export default function Finish(props: {
             {copied ? 'Copied. Paste it in Instagram' : 'Copy caption'}
           </button>
           <Built details={details} photos={!!words} />
+          {credit && <div className="small">{credit}</div>}
           <div className="small">{tags.join(' ')}</div>
         </section>
       )}

@@ -102,10 +102,24 @@ export interface Overlay {
   title?: string
   /** white sticker, bottom left, for place names and question boxes */
   sticker?: string
+  /** small line at the top, for the music credit a licence asks for */
+  credit?: string
 }
 
 export function drawOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, o: Overlay) {
   const u = w / 1080
+  if (o.credit) {
+    // below where Instagram draws its progress bar and account name
+    ctx.font = `600 ${24 * u}px ${FONT}`
+    const tw = Math.min(ctx.measureText(o.credit).width, w - 120 * u)
+    roundRect(ctx, 40 * u, 200 * u, tw + 40 * u, 48 * u, 24 * u)
+    ctx.fillStyle = 'rgba(23, 19, 28, 0.62)'
+    ctx.fill()
+    ctx.fillStyle = '#ffffff'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(o.credit, 60 * u, 224 * u, tw)
+  }
   if (o.title) {
     const bandH = 150 * u
     ctx.fillStyle = INK
@@ -198,6 +212,8 @@ const FADE_MS = 320
 export interface ReelPiece {
   img: HTMLImageElement
   framing: Framing
+  /** hold still: a finished frame (a story frame with its stickers) must not be cropped by a move */
+  still?: boolean
   clip?: { video: HTMLVideoElement; clip: Clip; frame?: HTMLCanvasElement | OffscreenCanvas }
 }
 
@@ -216,7 +232,7 @@ function drawShot(ctx: CanvasRenderingContext2D, shot: ReelPiece[], index: numbe
     return
   }
   if (shot.length === 1) {
-    const zoom = index % 2 === 0 ? 1 + 0.08 * p : 1.08 - 0.08 * p
+    const zoom = shot[0].still ? 1 : index % 2 === 0 ? 1 + 0.08 * p : 1.08 - 0.08 * p
     drawFramed(ctx, shot[0].img, shot[0].framing, 0, 0, w, h, zoom)
     return
   }
@@ -306,7 +322,7 @@ export interface ReelFile {
  * before the first await.
  */
 export async function recordReel(
-  shots: Array<Array<{ url: string; framing: Framing; clip?: Clip }>>,
+  shots: Array<Array<{ url: string; framing: Framing; clip?: Clip; still?: boolean }>>,
   tl: Timeline,
   title: string,
   audio: Promise<AudioBuffer | null>,
@@ -349,13 +365,13 @@ export async function recordReel(
 }
 
 /** Loads every shot's photos, and the video of each clip shot. A clip this browser will not play falls back to its still. */
-export function loadPieces(shots: Array<Array<{ url: string; framing: Framing; clip?: Clip }>>): Promise<ReelPiece[][]> {
+export function loadPieces(shots: Array<Array<{ url: string; framing: Framing; clip?: Clip; still?: boolean }>>): Promise<ReelPiece[][]> {
   return Promise.all(
     shots.map((s) =>
       Promise.all(
         s.map(async (p) => {
           const [img, video] = await Promise.all([loadImage(p.url), p.clip ? loadClip(p.clip).catch(() => null) : null])
-          return { img, framing: p.framing, clip: video && p.clip ? { video, clip: p.clip } : undefined }
+          return { img, framing: p.framing, still: p.still, clip: video && p.clip ? { video, clip: p.clip } : undefined }
         }),
       ),
     ),
@@ -397,7 +413,7 @@ async function stepClips(shots: ReelPiece[][], tl: Timeline, t: number, frames: 
 }
 
 async function recordLive(
-  shots: Array<Array<{ url: string; framing: Framing; clip?: Clip }>>,
+  shots: Array<Array<{ url: string; framing: Framing; clip?: Clip; still?: boolean }>>,
   tl: Timeline,
   title: string,
   audio: Promise<AudioBuffer | null>,
@@ -460,7 +476,15 @@ async function recordLive(
  * at story size. Encoded to MP4 frame by frame where the browser can, else
  * recorded live. Muted; Instagram adds music.
  */
-export async function recordStoryClip(posterUrl: string, clip: Clip, framing: Framing, overlay: Overlay, onProgress: (p: number) => void): Promise<{ blob: Blob; ext: string }> {
+export async function recordStoryClip(
+  posterUrl: string,
+  clip: Clip,
+  framing: Framing,
+  overlay: Overlay,
+  onProgress: (p: number) => void,
+  /** music for this frame, as long as the clip; the clip's own sound stays muted */
+  audio: AudioBuffer | null = null,
+): Promise<{ blob: Blob; ext: string }> {
   const [[piece]] = await loadPieces([[{ url: posterUrl, framing, clip }]])
   await document.fonts?.ready
   const total = Math.max(1000, clip.length * 1000)
@@ -486,7 +510,7 @@ export async function recordStoryClip(posterUrl: string, clip: Clip, framing: Fr
             await stepClips([[piece]], { starts: [0], lengths: [total], total }, t, frames)
             draw(t, false)
           },
-          null,
+          audio,
           onProgress,
         )
         return { blob, ext: 'mp4' }
@@ -497,16 +521,28 @@ export async function recordStoryClip(posterUrl: string, clip: Clip, framing: Fr
         closeFrames(frames)
       }
     }
-    const type = reelMime()
+    const type = reelMime(!!audio)
     if (!type) throw new Error('This browser cannot record video.')
     canvas.width = 720
     canvas.height = 1280
-    const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: type.mime, videoBitsPerSecond: 5_000_000 })
+    const stream = canvas.captureStream(30)
+    const ac = audio && typeof AudioContext !== 'undefined' ? new AudioContext() : null
+    let source: AudioBufferSourceNode | null = null
+    if (ac && audio) {
+      await ac.resume()
+      const dest = ac.createMediaStreamDestination()
+      source = ac.createBufferSource()
+      source.buffer = audio
+      source.connect(dest)
+      dest.stream.getAudioTracks().forEach((track) => stream.addTrack(track))
+    }
+    const recorder = new MediaRecorder(stream, { mimeType: type.mime, videoBitsPerSecond: 5_000_000 })
     const chunks: Blob[] = []
     recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data)
     const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
     draw(0, true)
     recorder.start(250)
+    source?.start()
     const t0 = performance.now()
     await new Promise<void>((resolve) => {
       const tick = () => {
@@ -520,6 +556,8 @@ export async function recordStoryClip(posterUrl: string, clip: Clip, framing: Fr
     })
     recorder.stop()
     await stopped
+    source?.stop()
+    void ac?.close()
     return { blob: new Blob(chunks, { type: type.mime.split(';')[0] }), ext: type.ext }
   } finally {
     if (piece.clip) pauseClip(piece.clip.video)

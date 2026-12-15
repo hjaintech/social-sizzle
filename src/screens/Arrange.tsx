@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Format, Photo } from '../types'
-import { drawReel, loadPieces, stopClips, type ReelPiece } from '../lib/render'
-import { postShape } from '../lib/frame'
+import type { Format, Moment, Photo } from '../types'
+import { drawFramed, drawOverlay, drawReel, loadImage, loadPieces, stopClips } from '../lib/render'
+import { frame, postShape } from '../lib/frame'
 import { layoutCollage } from '../lib/collage'
 import { clock } from '../lib/story'
-import { isWide, reelShots, shotFramings, timeline, type Shot } from '../lib/reel'
-import { TRACKS, reelAudio, type MusicChoice } from '../lib/music'
-import { ClipMark, CollageView, Cta, Framed, Seg, Shell, Thumb } from '../ui'
+import { pairKey, reelShots, shotFramings, timeline } from '../lib/reel'
+import { musicKey, type MusicChoice } from '../lib/music'
+import { rankMusic, type MusicOption } from '../lib/musicPick'
+import { audioFor } from '../musicFiles'
+import { AiWait, ClipMark, CollageView, Cta, Framed, Seg, Shell, Thumb } from '../ui'
 import type { Edit } from '../App'
+
+const STORY_FRAME_MS = 5000
 
 const LABEL: Record<Format, string> = { reel: 'reel', story: 'story', carousel: 'seamless carousel', post: 'post' }
 
@@ -21,6 +25,7 @@ export default function Arrange(props: {
   naming?: boolean
   byId: Map<string, Photo>
   heroes: string[]
+  moment: Moment
   onEdit: (e: Edit) => void
   onNext: () => void
   onBack: () => void
@@ -28,13 +33,46 @@ export default function Arrange(props: {
 }) {
   const { format, edit, byId } = props
   const shots = edit.chapters.flatMap((c) => c.photoIds)
-  const reel = useMemo(() => reelShots(edit.chapters, byId, edit.pairWide), [edit.chapters, edit.pairWide, byId])
+  const reel = useMemo(() => reelShots(edit.chapters, byId, edit.apart), [edit.chapters, edit.apart, byId])
   const tl = useMemo(() => timeline(reel, byId), [reel, byId])
-  const canPair = useMemo(() => reelShots(edit.chapters, byId, true).some((s) => s.length > 1), [edit.chapters, byId])
-  // start rendering the music now, so the preview and the export do not wait for it
+  const autoPairs = useMemo(() => reelShots(edit.chapters, byId).filter((s) => s.length > 1), [edit.chapters, byId])
+  const storyMs = props.frames.length * STORY_FRAME_MS
+  const mediaMs = format === 'reel' ? tl.total : storyMs
+  const options = useMemo(() => rankMusic(props.moment, shots.map((id) => byId.get(id)!).filter(Boolean)), [props.moment, shots.join('|'), byId])
+  const [sound, setSound] = useState(false)
+  // start preparing the music now, so the preview and the export do not wait for it
   useEffect(() => {
-    if (format === 'reel') void reelAudio(edit.music, tl.total).catch(() => null)
-  }, [format, edit.music, tl.total])
+    if (format === 'reel' || format === 'story') void audioFor(edit.music, mediaMs).catch(() => null)
+  }, [format, edit.music, mediaMs])
+  const pickMusic = (music: MusicChoice) => {
+    props.onEdit({ ...edit, music })
+    setSound(music.kind !== 'none')
+  }
+  const picker = <MusicPicker value={edit.music} options={options} onPick={pickMusic} playing={sound} />
+  const reelPaint = useMemo(
+    () =>
+      loadPieces(
+        reel.map((s) => {
+          const framings = shotFramings(s, byId)
+          return s.map((id, j) => ({ url: byId.get(id)!.url, framing: framings[j], clip: byId.get(id)!.clip }))
+        }),
+      ).then((pieces): Painter => {
+        const paint: Painter = (ctx, t, w, h, playing) => drawReel(ctx, pieces, tl, t, w, h, props.title, [], playing)
+        paint.stop = () => stopClips(pieces)
+        return paint
+      }),
+    [reel, tl, byId, props.title],
+  )
+  const storyPaint = useMemo(
+    () =>
+      Promise.all(props.frames.map((f) => loadImage(byId.get(f.photoId)!.url))).then((imgs): Painter => (ctx, t, w, h) => {
+        const i = Math.min(imgs.length - 1, Math.floor(t / STORY_FRAME_MS))
+        const f = props.frames[i]
+        drawFramed(ctx, imgs[i], frame(byId.get(f.photoId)!, 9 / 16, { allowFit: true }), 0, 0, w, h)
+        drawOverlay(ctx, w, h, i === 0 ? { title: props.title } : { sticker: f.sticker })
+      }),
+    [props.frames, byId, props.title],
+  )
   const startOf = (id: string) => tl.starts[reel.findIndex((s) => s.includes(id))] ?? 0
   const collage = useMemo(() => layoutCollage(edit.slides.map((id) => byId.get(id)!), edit.square ? 1080 : 1350), [edit.slides, edit.square, byId])
 
@@ -99,28 +137,36 @@ export default function Arrange(props: {
         In <em>story</em> order.
       </>
     )
-    const pairs = reel.filter((r) => r.length > 1).length
     const clips = reel.filter((r) => byId.get(r[0])?.clip).length
     sub = `Strongest shot opens, then the story in order. Each shot holds about 2 seconds and cuts on the beat.${clips ? (clips > 1 ? ` Each of your ${clips} videos plays its best few seconds.` : ' Your video plays its best few seconds.') : ''} Wide shots stay wide.`
     note = `${reel.length} shots · ${clock(tl.total)} · 9:16 reel`
     body = (
       <>
-        <ReelPreview shots={reel} byId={byId} title={props.title} music={edit.music} />
-        <MusicPicker value={edit.music} onChange={(music) => props.onEdit({ ...edit, music })} />
-        {canPair && (
+        <MotionPreview total={tl.total} paint={reelPaint} paintKey={reel.map((r) => r.join('+')).join('|') + props.title} music={edit.music} sound={sound} onSound={setSound} label="Reel preview" />
+        {picker}
+        {autoPairs.length > 0 && (
           <section className="card">
-            <h2>Wide photos</h2>
-            <Seg
-              label="Wide photos"
-              value={edit.pairWide ? 'split' : 'own'}
-              options={[['split', 'Two to a shot'], ['own', 'One per shot']]}
-              onChange={(v) => props.onEdit({ ...edit, pairWide: v === 'split' })}
-            />
+            <h2>Split shots</h2>
             <p className="small">
-              {edit.pairWide
-                ? `${pairs} split shot${pairs === 1 ? '' : 's'}: two wide photos stacked, drifting in opposite directions, so each fills half the screen instead of sitting small.`
-                : `${shots.filter((id) => isWide(byId.get(id)!)).length} wide photos, each shown whole on its own blurred fill.`}
+              Wide photos side by side in time share a shot, stacked, so each fills half the screen instead of sitting small. Not right for a pair? Show it one photo at a time.
             </p>
+            {autoPairs.map(([a, b]) => {
+              const key = pairKey(a, b)
+              const off = edit.apart.includes(key)
+              return (
+                <div className="row between" key={key} style={{ gap: 10 }}>
+                  <span className="stack" style={{ gap: 3, width: 64, flex: 'none' }}>
+                    {[a, b].map((id) => (
+                      <img key={id} src={byId.get(id)?.thumb} alt="" style={{ width: 64, height: 32, objectFit: 'cover', borderRadius: 4, opacity: off ? 0.6 : 1 }} />
+                    ))}
+                  </span>
+                  <span className="grow small">{off ? 'Shown one at a time' : 'Shown together'}</span>
+                  <button className="btn" onClick={() => props.onEdit({ ...edit, apart: off ? edit.apart.filter((k) => k !== key) : [...edit.apart, key] })}>
+                    {off ? 'Put back together' : 'One at a time'}
+                  </button>
+                </div>
+              )
+            })}
           </section>
         )}
         {chapters}
@@ -132,14 +178,24 @@ export default function Arrange(props: {
         {props.frames.length} story <em>frames</em>.
       </>
     )
-    sub = props.naming ? 'Looking at each photo to write its label and sticker...' : 'One per chapter, each with its sticker. Reorder the chapters to reorder the frames.'
+    sub = 'One per chapter, each with its sticker. Reorder the chapters to reorder the frames.'
     cta = 'Looks good, finish'
     note = `${props.frames.length} frames · 5 s each · 9:16`
     body = (
       <>
+        <MotionPreview
+          total={storyMs}
+          paint={storyPaint}
+          paintKey={props.frames.map((f) => f.photoId + f.sticker).join('|') + props.title}
+          music={edit.music}
+          sound={sound}
+          onSound={setSound}
+          label="Story preview"
+        />
+        {picker}
         <div className="grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
           {props.frames.map((f, i) => (
-            <figure className="frame" key={f.photoId + i}>
+            <figure className={`frame${props.naming ? ' ai-busy' : ''}`} key={f.photoId + i} aria-busy={props.naming}>
               <div className="box">
                 {byId.get(f.photoId) && <Framed photo={byId.get(f.photoId)!} aspect={9 / 16} allowFit />}
                 {byId.get(f.photoId)?.clip && <ClipMark seconds={byId.get(f.photoId)!.clip!.length} />}
@@ -232,45 +288,56 @@ export default function Arrange(props: {
     >
       <h1>{heading}</h1>
       <p className="sub">{sub}</p>
+      {props.naming && (format === 'story' || format === 'reel') && <AiWait>Writing a label and sticker for each photo...</AiWait>}
       {body}
     </Shell>
   )
 }
 
-const OWN = 'own'
+/** Draws the preview at time t. */
+type Painter = ((ctx: CanvasRenderingContext2D, t: number, w: number, h: number, playing: boolean) => void) & { stop?: () => void }
 
-/** Pick a built-in track, your own file, or nothing. */
-function MusicPicker(props: { value: MusicChoice; onChange: (m: MusicChoice) => void }) {
+/**
+ * Pick the music: the ten that fit this set best, your own file, or none.
+ * Tapping a track selects it and plays the preview with it.
+ */
+function MusicPicker(props: { value: MusicChoice; options: MusicOption[]; onPick: (m: MusicChoice) => void; playing: boolean }) {
   const file = useRef<HTMLInputElement>(null)
-  const v = props.value
-  const current = v.kind === 'none' ? 'none' : v.kind === 'file' ? OWN : v.id
-  const options: Array<{ id: string; name: string; line: string }> = [
-    ...TRACKS,
-    { id: OWN, name: v.kind === 'file' ? 'Your track' : 'Your own', line: v.kind === 'file' ? v.name : 'A song file from this device' },
-    { id: 'none', name: 'No music', line: 'Add a song in Instagram instead' },
-  ]
+  const current = musicKey(props.value)
+  const credited = props.options.some((o) => o.credit && musicKey(o.choice) === current)
   return (
     <section className="card">
-      <h2>Music</h2>
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-        {options.map((o) => (
-          <button
-            key={o.id}
-            className={'chip' + (current === o.id ? ' on' : '')}
-            style={{ flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 0, borderRadius: 14, padding: '6px 12px', textAlign: 'left' }}
-            aria-pressed={current === o.id}
-            onClick={() => {
-              if (o.id === OWN) file.current?.click()
-              else if (o.id === 'none') props.onChange({ kind: 'none' })
-              else props.onChange({ kind: 'track', id: o.id as (typeof TRACKS)[number]['id'] })
-            }}
-          >
-            <span>{o.name}</span>
-            <span className="small" style={{ fontWeight: 500, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
-              {o.line}
-            </span>
+      <div className="row between">
+        <h2>Music</h2>
+        <span className="small">Tap to hear it</span>
+      </div>
+      <div className="stack" style={{ gap: 6 }}>
+        {props.options.map((o, i) => {
+          const on = musicKey(o.choice) === current
+          return (
+            <button
+              key={musicKey(o.choice)}
+              className={'chip' + (on ? ' on' : '')}
+              style={{ justifyContent: 'flex-start', gap: 10, borderRadius: 14, padding: '6px 12px', textAlign: 'left', width: '100%' }}
+              aria-pressed={on}
+              onClick={() => props.onPick(o.choice)}
+            >
+              <span className="small" style={{ width: 18, fontWeight: 800 }}>{on && props.playing ? '▶' : i + 1}</span>
+              <span className="stack grow" style={{ gap: 0 }}>
+                <span>{o.name}</span>
+                <span className="small" style={{ fontWeight: 500, fontSize: 12 }}>{o.line}</span>
+              </span>
+            </button>
+          )
+        })}
+        <div className="row" style={{ gap: 6 }}>
+          <button className={'chip grow' + (props.value.kind === 'file' ? ' on' : '')} style={{ justifyContent: 'center' }} onClick={() => file.current?.click()}>
+            {props.value.kind === 'file' ? props.value.name : 'Use my own song'}
           </button>
-        ))}
+          <button className={'chip grow' + (props.value.kind === 'none' ? ' on' : '')} style={{ justifyContent: 'center' }} onClick={() => props.onPick({ kind: 'none' })}>
+            No music
+          </button>
+        </div>
       </div>
       <input
         ref={file}
@@ -279,26 +346,31 @@ function MusicPicker(props: { value: MusicChoice; onChange: (m: MusicChoice) => 
         hidden
         onChange={(e) => {
           const f = e.target.files?.[0]
-          if (f) props.onChange({ kind: 'file', name: f.name.replace(/\.[^.]+$/, ''), file: f })
+          if (f) props.onPick({ kind: 'file', name: f.name.replace(/\.[^.]+$/, ''), file: f })
           e.target.value = ''
         }}
       />
       <p className="small">
-        The four tracks are made by this app and are free to post. With your own file, use music you have the rights to. The music fades out with the last shot and plays from the saved video.
+        {credited
+          ? 'By Kevin MacLeod, free to use under Creative Commons. The credit line goes in your caption for you.'
+          : props.value.kind === 'file'
+            ? 'Use music you have the rights to.'
+            : 'Free to post. The music fades out at the end and is saved in the video.'}
       </p>
     </section>
   )
 }
 
-/** A looping preview drawn with the same code that exports the reel. Sound is off until asked for. */
-function ReelPreview(props: { shots: Shot[]; byId: Map<string, Photo>; title: string; music: MusicChoice }) {
+/**
+ * A looping preview drawn with the same code that exports the file. Sound plays
+ * once the user asks for it, by picking a track or with the sound button.
+ */
+function MotionPreview(props: { total: number; paint: Promise<Painter>; paintKey: string; music: MusicChoice; sound: boolean; onSound: (on: boolean) => void; label: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [playing, setPlaying] = useState(true)
-  const [sound, setSound] = useState(false)
   const [audioError, setAudioError] = useState('')
-  const key = props.shots.map((s) => s.join('+')).join('|')
   const music = props.music
-  const musicKey = music.kind === 'none' ? 'none' : music.kind === 'file' ? 'file:' + music.name : music.id
+  const mk = musicKey(music)
   useEffect(() => {
     let raf = 0
     let alive = true
@@ -306,18 +378,11 @@ function ReelPreview(props: { shots: Shot[]; byId: Map<string, Photo>; title: st
     const canvas = ref.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')!
-    const tl = timeline(props.shots, props.byId)
-    const want = playing && sound && music.kind !== 'none'
+    const total = props.total
+    const want = playing && props.sound && music.kind !== 'none'
     setAudioError('')
-    let loaded: ReelPiece[][] = []
-    const pieces = loadPieces(
-      props.shots.map((s) => {
-        const framings = shotFramings(s, props.byId)
-        return s.map((id, j) => ({ url: props.byId.get(id)!.url, framing: framings[j], clip: props.byId.get(id)!.clip }))
-      }),
-    ).then((p) => (loaded = p))
-    const audio = want ? reelAudio(music, tl.total).catch(() => (setAudioError('Could not play that music file.'), null)) : Promise.resolve(null)
-    void Promise.all([pieces, audio]).then(async ([shots, buffer]) => {
+    const audio = want ? audioFor(music, total).catch(() => (setAudioError('Could not play that music.'), null)) : Promise.resolve(null)
+    void Promise.all([props.paint, audio]).then(async ([paint, buffer]) => {
       if (!alive) return
       if (buffer) {
         ac = new AudioContext()
@@ -332,7 +397,7 @@ function ReelPreview(props: { shots: Shot[]; byId: Map<string, Photo>; title: st
       const t0 = performance.now()
       const tick = () => {
         if (!alive) return
-        drawReel(ctx, shots, tl, playing ? (performance.now() - t0) % tl.total : 0, canvas.width, canvas.height, props.title, [], playing)
+        paint(ctx, playing ? (performance.now() - t0) % total : 0, canvas.width, canvas.height, playing)
         if (playing) raf = requestAnimationFrame(tick)
       }
       tick()
@@ -340,23 +405,22 @@ function ReelPreview(props: { shots: Shot[]; byId: Map<string, Photo>; title: st
     return () => {
       alive = false
       cancelAnimationFrame(raf)
-      stopClips(loaded)
       void ac?.close()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, playing, sound, musicKey, props.title])
+  }, [props.paintKey, props.total, playing, props.sound, mk])
   return (
     <div className="stack" style={{ alignItems: 'center', gap: 8 }}>
       <div className="phone" style={{ width: 158, height: 280 }}>
-        <canvas ref={ref} width={360} height={640} aria-label="Reel preview" role="img" />
+        <canvas ref={ref} width={360} height={640} aria-label={props.label} role="img" />
       </div>
       <div className="row" style={{ gap: 8 }}>
         <button className="btn" onClick={() => setPlaying(!playing)}>
           {playing ? 'Pause preview' : 'Play preview'}
         </button>
         {music.kind !== 'none' && (
-          <button className="btn" aria-pressed={sound} onClick={() => setSound(!sound)}>
-            {sound ? 'Sound off' : 'Sound on'}
+          <button className="btn" aria-pressed={props.sound} onClick={() => props.onSound(!props.sound)}>
+            {props.sound ? 'Sound off' : 'Sound on'}
           </button>
         )}
       </div>

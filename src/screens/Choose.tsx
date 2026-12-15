@@ -17,7 +17,7 @@ const Chevron = () => (
 export default function Choose(props: { edit: Edit; frames: number; byId: Map<string, Photo>; kept: number; onPick: (f: Format) => void; onBack: () => void; onHome: () => void }) {
   const { edit, byId } = props
   const shots = edit.chapters.flatMap((c) => c.photoIds)
-  const reel = reelShots(edit.chapters, byId, edit.pairWide)
+  const reel = reelShots(edit.chapters, byId, edit.apart)
   const reelClips = reel.filter((s) => byId.get(s[0])?.clip).length
   const keptClips = shots.filter((id) => byId.get(id)?.clip).length
   const slides = layoutCollage(edit.slides.map((id) => byId.get(id)!), edit.square ? 1080 : 1350).slides
