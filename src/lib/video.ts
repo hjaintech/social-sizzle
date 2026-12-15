@@ -36,24 +36,56 @@ function waitFor(el: HTMLMediaElement, ok: string, ms: number): Promise<void> {
   })
 }
 
-async function seek(v: HTMLVideoElement, t: number) {
-  if (Math.abs(v.currentTime - t) < 0.01 && v.readyState >= 2) return
-  const seeked = waitFor(v, 'seeked', 8000)
+/** Why a video was left out, for the message on the first screen. */
+export class ClipError extends Error {
+  constructor(readonly reason: 'short' | 'unplayable') {
+    super(reason)
+  }
+}
+
+/** Seeks and waits for the frame. A slow seek (a long 4K clip on a phone) is waited out, not fatal. */
+async function seek(v: HTMLVideoElement, t: number, ms = 8000) {
+  if (Math.abs(v.currentTime - t) < 0.01 && v.readyState >= 2 && !v.seeking) return
+  const seeked = waitFor(v, 'seeked', ms).catch((e: Error) => {
+    if (e.message !== 'timed out') throw e
+  })
   v.currentTime = t
   await seeked
 }
 
-/** A muted, inline video element, loaded far enough to draw frames from. */
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+/**
+ * A muted, inline video element, loaded far enough to draw frames from.
+ * iPhone Safari ignores preload and loads no picture until the video is
+ * played or seeked, so after the header it is nudged: a muted play and pause,
+ * then a seek, and only then is it judged unplayable.
+ */
 export async function openVideo(src: string): Promise<HTMLVideoElement> {
   const v = document.createElement('video')
   v.muted = true
+  v.defaultMuted = true
   v.playsInline = true
   v.setAttribute('playsinline', '')
+  v.setAttribute('muted', '')
   v.preload = 'auto'
-  const loaded = waitFor(v, 'loadeddata', 15000)
+  const meta = waitFor(v, 'loadedmetadata', 20000)
   v.src = src
   v.load()
-  await loaded
+  try {
+    await meta
+  } catch {
+    throw new ClipError('unplayable')
+  }
+  if (v.readyState < 2) {
+    const data = waitFor(v, 'loadeddata', 8000).catch(() => {})
+    // low power mode refuses play(); the seek below still loads a frame
+    await Promise.race([v.play().then(() => v.pause(), () => {}), sleep(3000)])
+    if (v.readyState < 2) await seek(v, Math.min(0.1, (v.duration || 1) / 2)).catch(() => {})
+    if (v.readyState < 2) await Promise.race([data, sleep(4000)])
+  }
+  if (v.readyState < 2 || !v.videoWidth) throw new ClipError('unplayable')
+  if (!v.paused) v.pause()
   return v
 }
 
@@ -215,8 +247,10 @@ export async function clipFromFile(file: File, id: string): Promise<Photo> {
   try {
     const [meta, v] = await Promise.all([readVideoMeta(file), openVideo(src)])
     const duration = v.duration
-    if (!Number.isFinite(duration) || duration * 1000 < CLIP_MIN_MS || !v.videoWidth) throw new Error('too short')
-    const pick = await pickStretch(v, duration)
+    if (Number.isFinite(duration) && duration * 1000 < CLIP_MIN_MS) throw new ClipError('short')
+    if (!Number.isFinite(duration) || !v.videoWidth) throw new ClipError('unplayable')
+    // if looking through the clip fails part way, its opening stretch still works
+    const pick = await pickStretch(v, duration).catch(() => ({ start: 0, length: Math.min(CLIP_MAX_MS, Math.floor((duration * 1000) / 500) * 500) / 1000, poster: Math.min(0.5, duration / 2) }))
     await seek(v, pick.poster)
 
     const ps = Math.min(1, POSTER_EDGE / Math.max(v.videoWidth, v.videoHeight))

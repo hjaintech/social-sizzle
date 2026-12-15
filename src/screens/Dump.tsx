@@ -35,7 +35,9 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
     setIncoming([])
     const all = [...photos, ...result.photos].sort((a, b) => a.takenAt - b.takenAt)
     const notes: string[] = []
-    if (result.skippedVideos) notes.push(`${result.skippedVideos} video${result.skippedVideos > 1 ? 's' : ''} skipped.`)
+    const unplayable = result.skippedVideos - result.shortVideos
+    if (unplayable) notes.push(`${unplayable} video${unplayable > 1 ? 's' : ''} could not be opened in this browser.`)
+    if (result.shortVideos) notes.push(`${result.shortVideos} video${result.shortVideos > 1 ? 's' : ''} under a second skipped.`)
     if (result.skippedOther) notes.push(`${result.skippedOther} file${result.skippedOther > 1 ? 's' : ''} skipped.`)
     if (all.length > MAX_PHOTOS) notes.push(`Kept the first ${MAX_PHOTOS}.`)
     if (!result.photos.length && !notes.length) notes.push('No photos or videos found.')

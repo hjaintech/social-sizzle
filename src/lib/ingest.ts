@@ -6,7 +6,7 @@ import { embed, warmEmbedder } from './similar'
 import { heicToJpeg } from './heic'
 import { canDrawOffscreen, firstTurn, prepare, type Prepared } from './prepare'
 import type { PhotoJob, PhotoReply } from './photo.worker'
-import { clipFromFile, isVideo } from './video'
+import { ClipError, clipFromFile, isVideo } from './video'
 import { isStraight, orientationHonored, STRAIGHT, type Decoded } from './upright'
 
 export const MAX_PHOTOS = 300
@@ -135,6 +135,8 @@ export interface IngestResult {
   photos: Photo[]
   /** clips this browser could not play, or too short to use */
   skippedVideos: number
+  /** of those, the ones under a second */
+  shortVideos: number
   /** files left out: unreadable images, anything past the cap */
   skippedOther: number
 }
@@ -220,6 +222,7 @@ export async function ingestFiles(files: File[], onProgress: (done: number, tota
   const list = images.slice(0, MAX_PHOTOS)
   const clips = videos.slice(0, MAX_CLIPS)
   let skippedVideos = 0
+  let shortVideos = 0
   let skippedOther = files.length - images.length - videos.length + (images.length - list.length) + (videos.length - clips.length)
   const photos: Photo[] = []
   let done = 0
@@ -256,8 +259,10 @@ export async function ingestFiles(files: File[], onProgress: (done: number, tota
     for (const file of clips) {
       try {
         add(await clipFromFile(file, 'p' + nextId++))
-      } catch {
+      } catch (e) {
         skippedVideos++
+        if (e instanceof ClipError && e.reason === 'short') shortVideos++
+        else console.warn('Video left out:', file.name, file.type, e)
       }
       onProgress(++done, total)
     }
@@ -265,5 +270,5 @@ export async function ingestFiles(files: File[], onProgress: (done: number, tota
   const lanes = workers ?? Array.from({ length: poolSize() - (clips.length ? 1 : 0) }, () => undefined)
   await Promise.all([clipLane(), ...lanes.map(lane)])
   photos.sort((a, b) => a.takenAt - b.takenAt)
-  return { photos, skippedVideos, skippedOther }
+  return { photos, skippedVideos, shortVideos, skippedOther }
 }
