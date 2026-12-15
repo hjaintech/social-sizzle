@@ -1,6 +1,7 @@
-import type { GeoPoint, Photo } from '../types'
+import type { GeoPoint, Photo, Turn, TurnBy } from '../types'
 import { measure } from './analyze'
-import { readExif } from './exif'
+import { readExif, type ExifInfo } from './exif'
+import { drawTurned, isStraight, orientationHonored, STRAIGHT, tiltFix, turnedSize, type Decoded } from './upright'
 
 export const MAX_PHOTOS = 300
 const THUMB_EDGE = 360
@@ -12,7 +13,7 @@ export interface KnownMeta {
   geo?: GeoPoint
 }
 
-async function decode(blob: Blob): Promise<{ src: CanvasImageSource; w: number; h: number; close: () => void }> {
+async function decode(blob: Blob): Promise<Decoded> {
   if ('createImageBitmap' in window) {
     try {
       const bmp = await createImageBitmap(blob)
@@ -28,27 +29,77 @@ async function decode(blob: Blob): Promise<{ src: CanvasImageSource; w: number; 
   return { src: img, w: img.naturalWidth, h: img.naturalHeight, close: () => URL.revokeObjectURL(url) }
 }
 
-/** Turns one image blob into a Photo: thumbnail, measurements, time and place. */
+/** Turns one image blob into a Photo: thumbnail, measurements, time and place, turned upright. */
 export async function photoFromBlob(blob: Blob, name: string, fileTime: number, known?: KnownMeta): Promise<Photo> {
-  const [exif, img] = await Promise.all([known ? Promise.resolve(known) : readExif(blob), decode(blob)])
-  const scale = Math.min(1, THUMB_EDGE / Math.max(img.w, img.h))
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(img.w * scale))
-  canvas.height = Math.max(1, Math.round(img.h * scale))
-  canvas.getContext('2d')!.drawImage(img.src, 0, 0, canvas.width, canvas.height)
-  img.close()
-  return {
-    id: 'p' + nextId++,
-    name,
-    url: URL.createObjectURL(blob),
-    thumb: canvas.toDataURL('image/jpeg', 0.72),
-    width: img.w,
-    height: img.h,
-    takenAt: exif.takenAt ?? fileTime,
-    hasCaptureTime: exif.takenAt !== undefined,
-    geo: exif.geo,
-    f: measure(canvas, canvas.width, canvas.height),
+  const [exif, img] = await Promise.all([known ? Promise.resolve<ExifInfo>(known) : readExif(blob), decode(blob)])
+  try {
+    const tag = exif.orientation ?? 1
+    const byHand = tag !== 1 && !(await orientationHonored(decode)) ? tag : 1
+    let turn: Turn = { ...STRAIGHT, exif: byHand }
+    const tilt = tiltFix(drawTurned(img.src, img.w, img.h, turn, THUMB_EDGE))
+    if (tilt) turn = { ...turn, tilt }
+    const meta = {
+      id: 'p' + nextId++,
+      name,
+      takenAt: exif.takenAt ?? fileTime,
+      hasCaptureTime: exif.takenAt !== undefined,
+      geo: exif.geo,
+    }
+    return await build(blob, img, turn, tilt ? 'photo' : 'camera', meta)
+  } finally {
+    img.close()
   }
+}
+
+type Meta = Pick<Photo, 'id' | 'name' | 'takenAt' | 'hasCaptureTime' | 'geo'>
+
+/** Long edge of a turned copy. Instagram never shows more than 1080 across. */
+const TURNED_EDGE = 4096
+
+async function build(blob: Blob, img: Decoded, turn: Turn, by: TurnBy, meta: Meta, original?: string): Promise<Photo> {
+  const thumb = drawTurned(img.src, img.w, img.h, turn, THUMB_EDGE)
+  const size = turnedSize(img.w, img.h, turn)
+  const straight = isStraight(turn)
+  const source = original ?? URL.createObjectURL(blob)
+  let url = source
+  if (!straight) {
+    // the turned copy is what every screen and export draws, so they all agree
+    const full = drawTurned(img.src, img.w, img.h, turn, TURNED_EDGE)
+    url = URL.createObjectURL(await new Promise<Blob>((resolve, reject) => full.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not turn photo'))), 'image/jpeg', 0.92)))
+    full.width = full.height = 0
+  }
+  return {
+    ...meta,
+    url,
+    thumb: thumb.toDataURL('image/jpeg', 0.72),
+    width: size.w,
+    height: size.h,
+    f: measure(thumb, thumb.width, thumb.height),
+    // a user's choice is kept even when it is "as shot", so no later check overrides it
+    upright: straight && by !== 'you' ? undefined : { turn, by, original: source },
+  }
+}
+
+/**
+ * The same photo turned a new way, redrawn from the file as imported so turns
+ * never stack up blur. Keeps the photo's id, time and place.
+ */
+export async function turnPhoto(photo: Photo, turn: Turn, by: TurnBy): Promise<Photo> {
+  const original = photo.upright?.original ?? photo.url
+  const blob = await (await fetch(original)).blob()
+  const img = await decode(blob)
+  try {
+    const next = await build(blob, img, { ...turn, quarter: ((turn.quarter % 4) + 4) % 4 }, by, photo, original)
+    if (photo.url !== original && photo.url !== next.url) URL.revokeObjectURL(photo.url)
+    return next
+  } finally {
+    img.close()
+  }
+}
+
+/** The turn a photo is shown with now. */
+export function turnOf(photo: Photo): Turn {
+  return photo.upright?.turn ?? STRAIGHT
 }
 
 export interface IngestResult {

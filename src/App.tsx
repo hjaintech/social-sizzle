@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Chapter, Curation, Format, Kind, Moment, Photo } from './types'
+import type { Chapter, Curation, Format, Kind, Moment, Photo, Turn, TurnBy } from './types'
 import { aiErrorText, guessKindWithAI, saveKey, savedKey } from './ai/kindGuess'
+import { checkUprightWithAI } from './ai/upright'
+import { turnOf, turnPhoto } from './lib/ingest'
 import { curate } from './lib/curate'
 import { detectMoment, momentTitle } from './lib/moment'
 import { buildPlan, framesOf } from './lib/story'
@@ -51,6 +53,55 @@ export default function App() {
   const [ai, setAi] = useState<AiGuessState>(AI_IDLE)
   const aiRun = useRef<AbortController | null>(null)
 
+  // Turning photos upright. Turns run one at a time, each from the latest
+  // photo, so quick taps and a late AI answer never undo each other.
+  const photosRef = useRef(photos)
+  photosRef.current = photos
+  const turnQueue = useRef<Promise<void>>(Promise.resolve())
+  const uprightSeen = useRef(new Set<string>())
+  const uprightRun = useRef<AbortController | null>(null)
+  const [upright, setUpright] = useState({ working: 0, error: '' })
+
+  function turn(id: string, next: (p: Photo) => Turn | null, by: TurnBy) {
+    turnQueue.current = turnQueue.current.then(async () => {
+      const p = photosRef.current.find((x) => x.id === id)
+      const t = p && next(p)
+      if (!p || !t) return
+      try {
+        const np = await turnPhoto(p, t, by)
+        photosRef.current = photosRef.current.map((x) => (x.id === id ? np : x))
+        setPhotos((ps) => ps.map((x) => (x.id === id ? np : x)))
+      } catch {
+        /* the photo stays as it was */
+      }
+    })
+  }
+
+  // with the user's key saved, new photos get the AI check for sideways shots
+  useEffect(() => {
+    if (!aiKey) return
+    const todo = photos.filter((p) => !uprightSeen.current.has(p.id) && p.upright?.by !== 'you')
+    if (!todo.length) return
+    todo.forEach((p) => uprightSeen.current.add(p.id))
+    uprightRun.current ??= new AbortController()
+    const run = uprightRun.current
+    setUpright((u) => ({ working: u.working + 1, error: '' }))
+    checkUprightWithAI(todo, aiKey, run.signal)
+      .then((turns) => {
+        if (run.signal.aborted) return
+        for (const [id, q] of turns) {
+          turn(id, (p) => (p.upright?.by === 'you' ? null : { ...turnOf(p), quarter: turnOf(p).quarter + q }), 'ai')
+        }
+        setUpright((u) => ({ ...u, working: u.working - 1 }))
+      })
+      .catch((e) => {
+        if (run.signal.aborted) return
+        todo.forEach((p) => uprightSeen.current.delete(p.id))
+        setUpright((u) => ({ working: u.working - 1, error: aiErrorText(e) }))
+      })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photos, aiKey])
+
   function settleKind(by: KindBy) {
     kindByRef.current = by
     setKindBy(by)
@@ -93,7 +144,14 @@ export default function App() {
     if (step === 'dump' || window.confirm('Start over? Your picks and details will be cleared.')) restart()
   }
   function restart() {
-    photos.forEach((p) => URL.revokeObjectURL(p.url))
+    photos.forEach((p) => {
+      URL.revokeObjectURL(p.url)
+      if (p.upright && p.upright.original !== p.url) URL.revokeObjectURL(p.upright.original)
+    })
+    uprightRun.current?.abort()
+    uprightRun.current = null
+    uprightSeen.current.clear()
+    setUpright({ working: 0, error: '' })
     setPhotos([])
     setCuration(null)
     setDetected(null)
@@ -142,7 +200,19 @@ export default function App() {
     )
   }
   if (step === 'picks' || !moment || !detected) {
-    return <Picks photos={photos} curation={curation} onChange={setCuration} onNext={toDetails} onBack={() => setStep('dump')} onHome={home} />
+    return (
+      <Picks
+        photos={photos}
+        curation={curation}
+        checking={upright.working > 0}
+        checkError={upright.error}
+        onTurn={(id, next) => turn(id, next, 'you')}
+        onChange={setCuration}
+        onNext={toDetails}
+        onBack={() => setStep('dump')}
+        onHome={home}
+      />
+    )
   }
   if (step === 'details' || !edit) {
     const kept = curation.keptIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p)
