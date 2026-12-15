@@ -105,7 +105,7 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
         <input
           ref={input}
           type="file"
-          accept="image/*,video/*"
+          accept="image/*,video/*,.heic,.heif"
           multiple
           hidden
           onChange={(e) => {
