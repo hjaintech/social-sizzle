@@ -8,7 +8,7 @@ import { clock } from '../lib/story'
 import { reelShots, shotFramings, timeline } from '../lib/reel'
 import { musicCredit, musicLabel, sliceAudio } from '../lib/music'
 import { audioFor } from '../musicFiles'
-import { CollageView, Cta, Framed, Seg, Shell } from '../ui'
+import { AiWait, CollageView, Cta, Framed, Seg, Shell } from '../ui'
 import type { Edit } from '../App'
 import { writeWordsWithAI, type AiWords } from '../ai/captions'
 import { aiErrorText } from '../ai/client'
@@ -29,6 +29,8 @@ export default function Finish(props: {
   byId: Map<string, Photo>
   /** AI is set up for this app: write the words with it straight away */
   aiOn: boolean
+  /** story stickers are still being written from the photos */
+  naming?: boolean
   onVoice: (v: Voice) => void
   onBack: () => void
   onRestart: () => void
@@ -437,7 +439,7 @@ export default function Finish(props: {
             </div>
             <div className="kv">
               <span className="eyebrow">Stickers</span>
-              <b>{props.frames.slice(1).map((f) => f.sticker).filter(Boolean).join(' · ') || 'None'}</b>
+              {props.naming ? <AiWait>Writing a sticker for each photo...</AiWait> : <b>{props.frames.slice(1).map((f) => f.sticker).filter(Boolean).join(' · ') || 'None'}</b>}
             </div>
           </div>
           <Built details={details} />
@@ -445,7 +447,7 @@ export default function Finish(props: {
       ) : (
         <section className="card">
           <Seg label="Caption voice" value={moment.voice} options={[['warm', 'Warm'], ['short', 'Short'], ['guide', 'Guide']]} onChange={props.onVoice} />
-          <textarea className="input" aria-label="Caption" value={caption} onChange={(e) => setCaption(e.target.value)} />
+          <textarea className={`input${aiState.working && !words ? ' ai-busy' : ''}`} aria-label="Caption" aria-busy={aiState.working} value={caption} onChange={(e) => setCaption(e.target.value)} />
           <AiWrite {...aiProps} what={format === 'reel' ? 'caption and shot lines' : 'caption'} />
           {format === 'reel' && reelLines.some(Boolean) && (
             <div className="kv">
@@ -471,9 +473,13 @@ function AiWrite(props: { what: string; hasKey: boolean; on: boolean; working: b
   return (
     <div className="stack" style={{ gap: 4 }}>
       <div className="row wrap" style={{ gap: 6 }}>
-        <button className="link" onClick={props.onWrite} disabled={props.working}>
-          {props.working ? `Writing a quirky ${props.what}...` : props.on ? 'Write another' : `Write a quirky ${props.what} with AI`}
-        </button>
+        {props.working ? (
+          <AiWait>Writing a quirky {props.what}...</AiWait>
+        ) : (
+          <button className="link" onClick={props.onWrite}>
+            {props.on ? 'Write another' : `Write a quirky ${props.what} with AI`}
+          </button>
+        )}
         {props.on && !props.working && (
           <button className="link" onClick={props.onOff}>
             Use the plain one

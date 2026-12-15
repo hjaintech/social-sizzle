@@ -8,7 +8,7 @@ import { pairKey, reelShots, shotFramings, timeline } from '../lib/reel'
 import { musicKey, type MusicChoice } from '../lib/music'
 import { rankMusic, type MusicOption } from '../lib/musicPick'
 import { audioFor } from '../musicFiles'
-import { ClipMark, CollageView, Cta, Framed, Seg, Shell, Thumb } from '../ui'
+import { AiWait, ClipMark, CollageView, Cta, Framed, Seg, Shell, Thumb } from '../ui'
 import type { Edit } from '../App'
 
 const STORY_FRAME_MS = 5000
@@ -178,7 +178,7 @@ export default function Arrange(props: {
         {props.frames.length} story <em>frames</em>.
       </>
     )
-    sub = props.naming ? 'Looking at each photo to write its label and sticker...' : 'One per chapter, each with its sticker. Reorder the chapters to reorder the frames.'
+    sub = 'One per chapter, each with its sticker. Reorder the chapters to reorder the frames.'
     cta = 'Looks good, finish'
     note = `${props.frames.length} frames · 5 s each · 9:16`
     body = (
@@ -195,7 +195,7 @@ export default function Arrange(props: {
         {picker}
         <div className="grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
           {props.frames.map((f, i) => (
-            <figure className="frame" key={f.photoId + i}>
+            <figure className={`frame${props.naming ? ' ai-busy' : ''}`} key={f.photoId + i} aria-busy={props.naming}>
               <div className="box">
                 {byId.get(f.photoId) && <Framed photo={byId.get(f.photoId)!} aspect={9 / 16} allowFit />}
                 {byId.get(f.photoId)?.clip && <ClipMark seconds={byId.get(f.photoId)!.clip!.length} />}
@@ -288,6 +288,7 @@ export default function Arrange(props: {
     >
       <h1>{heading}</h1>
       <p className="sub">{sub}</p>
+      {props.naming && (format === 'story' || format === 'reel') && <AiWait>Writing a label and sticker for each photo...</AiWait>}
       {body}
     </Shell>
   )

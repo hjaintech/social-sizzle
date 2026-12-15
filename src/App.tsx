@@ -378,6 +378,11 @@ export default function App() {
         ai={ai}
         aiOn={aiOn}
         aiFilled={aiFilled}
+        aiWaiting={
+          ai.status === 'working'
+            ? new Set<AiField>((['who', 'highlight', 'place'] as AiField[]).filter((f) => !touched.current.has(f) && (f !== 'place' || !detected.places.some((p) => p.name))))
+            : new Set<AiField>()
+        }
         onChange={changeMoment}
         onPickKind={(kind: Kind) => {
           settleKind('you')
@@ -418,6 +423,7 @@ export default function App() {
       frames={frames}
       byId={byId}
       aiOn={aiOn}
+      naming={naming}
       onVoice={(voice) => setMoment({ ...moment, voice })}
       onBack={back}
       onRestart={restart}
