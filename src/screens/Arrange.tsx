@@ -195,7 +195,7 @@ export default function Arrange(props: {
           <Cta onClick={props.onNext}>{cta}</Cta>
           <p className="note">
             {note}.{' '}
-            <button className="link" style={{ minHeight: 0 }} onClick={props.onBack}>
+            <button className="link" onClick={props.onBack}>
               Change format
             </button>
           </p>

@@ -88,7 +88,10 @@ export async function ingestFiles(files: File[], onProgress: (done: number, tota
   let done = 0
   let cursor = 0
   onProgress(0, list.length)
-  // a few at a time keeps memory flat on phones
+  // a few at a time keeps memory flat on phones; phones short on memory or
+  // cores decode two at a time, since each full photo is tens of MB decoded
+  const nav = navigator as Navigator & { deviceMemory?: number }
+  const lean = (nav.deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4
   const worker = async () => {
     while (cursor < list.length) {
       const file = list[cursor++]
@@ -100,7 +103,7 @@ export async function ingestFiles(files: File[], onProgress: (done: number, tota
       onProgress(++done, list.length)
     }
   }
-  await Promise.all([worker(), worker(), worker()])
+  await Promise.all(lean ? [worker(), worker()] : [worker(), worker(), worker()])
   photos.sort((a, b) => a.takenAt - b.takenAt)
   return { photos, skippedVideos, skippedOther }
 }

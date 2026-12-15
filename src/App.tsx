@@ -137,6 +137,18 @@ export default function App() {
     window.scrollTo({ top: 0 })
   }, [step])
 
+  // everything lives in memory, so ask before a reload or a stray swipe throws it away
+  const hasWork = photos.length > 0
+  useEffect(() => {
+    if (!hasWork) return
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [hasWork])
+
   const byId = useMemo(() => new Map(photos.map((p) => [p.id, p])), [photos])
   const title = moment ? momentTitle(moment) : ''
   const frames = useMemo(() => (edit && curation ? framesOf(edit.chapters, curation.score) : []), [edit, curation])

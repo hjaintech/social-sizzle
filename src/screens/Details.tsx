@@ -90,7 +90,7 @@ export default function Details(props: {
           <Cta onClick={props.onNext}>Pick a format</Cta>
           <p className="note">
             Every question is optional.{' '}
-            <button className="link" style={{ minHeight: 0 }} onClick={props.onBack}>
+            <button className="link" onClick={props.onBack}>
               Back
             </button>
           </p>

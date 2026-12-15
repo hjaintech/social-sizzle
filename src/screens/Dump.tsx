@@ -101,11 +101,11 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
             {photos.length ? 'Add more photos' : 'Choose photos'}
           </button>
         )}
-        {!photos.length && !progress && <div className="small">or drag a folder of photos here</div>}
+        {!photos.length && !progress && <div className="small no-touch">or drag a folder of photos here</div>}
         <input
           ref={input}
           type="file"
-          accept="image/*,video/*,.heic,.heif"
+          accept="image/*,.heic,.heif"
           multiple
           hidden
           onChange={(e) => {

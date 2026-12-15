@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { APP_NAME } from './brand'
 import type { Photo } from './types'
 import { frame, objectPosition } from './lib/frame'
@@ -18,8 +18,9 @@ export const Arrow = () => (
 
 export function Shell(props: { step: number; label: string; onHome: () => void; footer?: ReactNode; children: ReactNode }) {
   const [first, ...rest] = APP_NAME.split(' ')
+  const typing = useTyping()
   return (
-    <div className="app">
+    <div className={`app${typing ? ' typing' : ''}`}>
       <header className="topbar">
         <button className="brand" onClick={props.onHome} aria-label={`${APP_NAME}, start over`}>
           <span className="brand-mark" aria-hidden="true">
@@ -39,6 +40,25 @@ export function Shell(props: { step: number; label: string; onHome: () => void; 
       {props.footer && <footer className="footer">{props.footer}</footer>}
     </div>
   )
+}
+
+/** True while a text field has focus on a touch screen, which is when the on-screen keyboard is up. */
+function useTyping(): boolean {
+  const [typing, setTyping] = useState(false)
+  useEffect(() => {
+    if (!window.matchMedia?.('(hover: none)').matches) return
+    const isText = (t: EventTarget | null) =>
+      t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'file', 'range'].includes(t.type))
+    const on = (e: FocusEvent) => isText(e.target) && setTyping(true)
+    const off = (e: FocusEvent) => isText(e.target) && !isText(e.relatedTarget) && setTyping(false)
+    document.addEventListener('focusin', on)
+    document.addEventListener('focusout', off)
+    return () => {
+      document.removeEventListener('focusin', on)
+      document.removeEventListener('focusout', off)
+    }
+  }, [])
+  return typing
 }
 
 export function Cta(props: { onClick: () => void; children: ReactNode; disabled?: boolean; done?: boolean; arrow?: boolean }) {
