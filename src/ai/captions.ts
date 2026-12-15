@@ -15,7 +15,9 @@ import { callAI } from './client'
 /** previews sent to write the caption, spread across the set */
 const CAPTION_IMAGES = 8
 /** lines asked for at most; later shots keep no line */
-const MAX_LINES = 24
+const MAX_LINES = 20
+/** photos per line: a reel collage shot has up to four */
+const MAX_PER_LINE = 4
 /** fits one sticker at export size */
 const LINE_MAX = 28
 
@@ -86,7 +88,7 @@ export function factsOf(m: Moment) {
  * on screen, one group per line (empty when the format has none).
  */
 export async function writeWordsWithAI(m: Moment, voice: Voice, opts: { caption: boolean; forCaption: Photo[]; forLines: Photo[][] }, signal?: AbortSignal): Promise<AiWords> {
-  const lineShots = opts.forLines.slice(0, MAX_LINES)
+  const lineShots = opts.forLines.slice(0, MAX_LINES).map((g) => g.slice(0, MAX_PER_LINE))
   const lineIds = new Set(lineShots.flat().map((p) => p.id))
   // the line photos double as caption context; top up with a spread of the rest
   const extra = opts.caption ? spread(opts.forCaption.filter((p) => !lineIds.has(p.id)), CAPTION_IMAGES - Math.min(CAPTION_IMAGES, lineIds.size)) : []

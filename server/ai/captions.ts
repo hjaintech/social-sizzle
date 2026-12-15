@@ -10,7 +10,9 @@ import { BadRequest, type AiRoute } from './types'
 
 const MODEL = 'claude-sonnet-5-5'
 const MAX_CAPTION_IMAGES = 8
-const MAX_LINES = 24
+const MAX_LINES = 20
+/** a reel shot can be a collage of up to four photos */
+const MAX_PER_LINE = 4
 const MAX_IMAGE_CHARS = 300_000
 const LINE_MAX = 28
 
@@ -50,7 +52,7 @@ interface Body {
   voice: Voice
   caption: boolean
   captionImages: string[]
-  /** one group of previews per line; a split reel shot has two */
+  /** one group of previews per line; a reel collage shot has up to four */
   lineImages: string[][]
   facts: Facts
 }
@@ -64,7 +66,7 @@ function parse(raw: unknown): Body {
   const captionImages = Array.isArray(b?.captionImages) ? b.captionImages : []
   const lineImages = Array.isArray(b?.lineImages) ? b.lineImages : []
   if (captionImages.length > MAX_CAPTION_IMAGES || !captionImages.every(isImage)) throw new BadRequest(`Send up to ${MAX_CAPTION_IMAGES} base64 JPEG caption images`)
-  if (lineImages.length > MAX_LINES || !lineImages.every((g) => Array.isArray(g) && g.length >= 1 && g.length <= 2 && g.every(isImage))) throw new BadRequest(`Send up to ${MAX_LINES} groups of one or two base64 JPEG images`)
+  if (lineImages.length > MAX_LINES || !lineImages.every((g) => Array.isArray(g) && g.length >= 1 && g.length <= MAX_PER_LINE && g.every(isImage))) throw new BadRequest(`Send up to ${MAX_LINES} groups of 1 to ${MAX_PER_LINE} base64 JPEG images`)
   const caption = b?.caption === true
   if (!caption && !lineImages.length) throw new BadRequest('Ask for a caption, lines or both')
   if (!captionImages.length && !lineImages.length) throw new BadRequest('Send at least one image')
@@ -130,8 +132,8 @@ export const captions: AiRoute = async (client, raw) => {
         role: 'user',
         content: [
           ...b.captionImages.map(image),
-          // a split reel shot shows two photos at once: both go under one line
-          ...b.lineImages.flatMap((g, i) => [{ type: 'text' as const, text: g.length > 1 ? `Photo for line ${i + 1} (two photos shown together):` : `Photo for line ${i + 1}:` }, ...g.map(image)]),
+          // a reel collage shows several photos at once: all go under one line
+          ...b.lineImages.flatMap((g, i) => [{ type: 'text' as const, text: g.length > 1 ? `Photo for line ${i + 1} (${g.length} photos shown together):` : `Photo for line ${i + 1}:` }, ...g.map(image)]),
           { type: 'text' as const, text: brief(b) },
         ],
       },
