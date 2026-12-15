@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Kind, Moment, Voice } from '../types'
+import type { Kind, Moment } from '../types'
 import type { AiField, AiGuessState, KindBy } from '../App'
 import { KIND_LABEL, KINDS, dayCount, placeNames, questionsFor, whenSub, whenText, whereText } from '../lib/moment'
 import { AiWait, Chip, Cta, Shell } from '../ui'
@@ -228,17 +228,6 @@ export default function Details(props: {
           </Chip>
         </div>
         {otherHighlight && <input className="input" aria-label="Your highlight" placeholder="In a few words" value={m.highlight} onChange={(e) => set({ highlight: e.target.value })} />}
-      </div>
-
-      <div className="stack" role="group" aria-label="How should it sound?" style={{ gap: 6 }}>
-        <b>How should it sound?</b>
-        <div className="row wrap" style={{ gap: 6 }}>
-          {(['warm', 'short', 'guide'] as Voice[]).map((v) => (
-            <Chip key={v} on={m.voice === v} onClick={() => set({ voice: v })}>
-              {v[0].toUpperCase() + v.slice(1)}
-            </Chip>
-          ))}
-        </div>
       </div>
     </Shell>
   )

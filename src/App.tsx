@@ -450,7 +450,6 @@ export default function App() {
       byId={byId}
       aiOn={aiOn}
       naming={naming}
-      onVoice={(voice) => setMoment({ ...moment, voice })}
       onBack={back}
       onRestart={restart}
       onHome={home}
