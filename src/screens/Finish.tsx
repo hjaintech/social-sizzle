@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Format, Moment, Photo, Voice } from '../types'
 import { hashtags, storyWords, usedDetails, writeCaption } from '../lib/caption'
-import { download, loadImage, recordReel, recordStoryClip, reelMime, renderStill, toJpeg, unlockAudio } from '../lib/render'
+import { download, loadImage, recordReel, recordStoryClip, reelPlan, renderStill, toJpeg, unlockAudio, type ReelPlan } from '../lib/render'
 import { frame, postShape } from '../lib/frame'
 import { drawCollage, layoutCollage } from '../lib/collage'
 import { clock } from '../lib/story'
@@ -41,6 +41,21 @@ export default function Finish(props: {
   // the finished files; sharing them is a second tap, because a phone only
   // opens the share sheet straight from a tap, not after a long export
   const [out, setOut] = useState<Out | null>(null)
+  // a WebM reel, from a browser that cannot make MP4: Instagram will not take it
+  const [webm, setWebm] = useState(false)
+  // how this browser makes the reel; undefined until checked
+  const [plan, setPlan] = useState<ReelPlan | undefined>(undefined)
+  useEffect(() => {
+    if (format !== 'reel') return
+    let live = true
+    void reelPlan(withMusic).then((p) => live && setPlan(p))
+    return () => {
+      live = false
+    }
+  }, [format, withMusic])
+  // on a phone the share sheet is the way to Instagram; on a computer saving
+  // the files is, and the share sheet is the second choice
+  const phone = useMemo(() => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches, [])
   // a new voice rewrites the caption; typing by hand is kept until then
   useEffect(() => {
     setCaption(generated)
@@ -77,6 +92,7 @@ export default function Finish(props: {
           ac,
         )
         files = [{ blob: out.blob, name: `reel.${out.ext}` }]
+        setWebm(!out.instagramReady)
       } else if (format === 'story') {
         for (let i = 0; i < props.frames.length; i++) {
           const f = props.frames[i]
@@ -84,7 +100,7 @@ export default function Finish(props: {
           const overlay = i === 0 ? { title: words.title } : { sticker: last ? words.closer : f.sticker }
           const clip = photo(f.photoId).clip
           // a clip's frame plays as a short video, where this browser can record one
-          if (clip && reelMime()) {
+          if (clip && (await reelPlan(false)) !== null) {
             const v = await recordStoryClip(url(f.photoId), clip, tall(f.photoId), overlay, (p) => setBusy((i + p) / props.frames.length))
             files.push({ blob: v.blob, name: `story-${i + 1}.${v.ext}` })
           } else {
@@ -141,31 +157,51 @@ export default function Finish(props: {
     setSaved(`Saved ${files.length} file${files.length > 1 ? 's' : ''} to your downloads.`)
   }
 
-  /** The main button: make the files if they are not made yet, then hand them to the share sheet. */
+  /** The main button: make the files if they are not made yet, then share them on a phone or save them on a computer. */
   async function primary() {
     if (busy !== null) return
     if (!out) {
       const files = await build()
-      // no share sheet here (most desktops): save straight away
-      if (files && !shareable(files)) saveToDevice(files)
+      // a phone only opens the share sheet from a fresh tap, so it waits for
+      // the next one; a computer saves straight away
+      if (files && !(phone && shareable(files))) saveToDevice(files)
       return
     }
-    if (!shareable(out)) return saveToDevice(out)
+    if (phone && shareable(out)) return share(out)
+    saveToDevice(out)
+  }
+
+  async function share(files: Out) {
     setError('')
+    setSaved('')
     // the caption goes to the clipboard on the same tap, ready to paste in Instagram
-    if (format !== 'story') {
-      navigator.clipboard?.writeText(captionText()).then(
-        () => flashCopied(),
-        () => {},
-      )
-    }
+    const clip =
+      format === 'story' || !navigator.clipboard
+        ? Promise.resolve(false)
+        : navigator.clipboard.writeText(captionText()).then(
+            () => true,
+            () => false,
+          )
     try {
-      await navigator.share({ files: out.map((f) => new File([f.blob], f.name, { type: f.blob.type })) })
-      setSaved(format === 'story' ? 'Sent to the share sheet.' : 'Sent to the share sheet. The caption is copied, paste it in Instagram.')
+      await navigator.share({ files: files.map((f) => new File([f.blob], f.name, { type: f.blob.type })) })
+      const copiedNow = await clip
+      if (copiedNow) flashCopied()
+      setSaved(
+        format === 'story'
+          ? 'Sent to the share sheet.'
+          : copiedNow
+            ? 'Sent to the share sheet. The caption is copied, paste it in Instagram.'
+            : 'Sent to the share sheet. Copy the caption below before you post.',
+      )
     } catch (e) {
       // closing the share sheet is not an error
       if (e instanceof DOMException && e.name === 'AbortError') return
-      saveToDevice(out)
+      // the tap no longer counted (Safari after a long wait): ask for a fresh one
+      if (e instanceof DOMException && e.name === 'NotAllowedError') {
+        setError('The share sheet did not open. Tap Share again, or save the files instead.')
+        return
+      }
+      saveToDevice(files)
     }
   }
 
@@ -197,15 +233,16 @@ export default function Finish(props: {
   const m = meta[format]
   const noun = m.save.replace(/^Save /, '')
   const canShare = useMemo(() => !!out && shareable(out), [out])
-  const cantRecord = format === 'reel' && !reelMime(withMusic)
+  const cantRecord = format === 'reel' && plan === null
+  const shareFirst = phone && canShare
   const mainLabel =
     busy !== null
-      ? `${format === 'reel' ? 'Recording' : 'Getting it ready'}… ${Math.round(busy * 100)}%`
+      ? `${format === 'reel' ? (plan === 'fast' ? 'Making the reel' : 'Recording') : 'Getting it ready'}… ${Math.round(busy * 100)}%`
       : !out
         ? format === 'reel'
           ? 'Make the reel'
           : m.save
-        : canShare
+        : shareFirst
           ? `Share ${noun}`
           : m.save
   const details = usedDetails(moment)
@@ -215,15 +252,13 @@ export default function Finish(props: {
       step={6}
       label={format === 'carousel' ? 'seamless carousel' : format}
       onHome={props.onHome}
+      onBack={props.onBack}
       footer={
         <>
           <Cta onClick={() => void primary()} disabled={busy !== null || cantRecord} arrow={false}>
             {mainLabel}
           </Cta>
           <p className="note">
-            <button className="link" onClick={props.onBack}>
-              Back
-            </button>
             <button className="link" onClick={props.onRestart}>
               Start a new dump
             </button>
@@ -250,16 +285,25 @@ export default function Finish(props: {
             <div className="small">{m.desc}</div>
           </div>
           {out && canShare && (
-            <button className="btn" onClick={() => saveToDevice(out)}>
-              Save to device
+            <button className="btn" onClick={() => (shareFirst ? saveToDevice(out) : void share(out))}>
+              {shareFirst ? 'Save to device' : 'Share'}
             </button>
           )}
-          {format === 'reel' && !out && (
+          {format === 'reel' && !out && plan !== undefined && (
             <div className="small">
-              {cantRecord ? 'This browser cannot record video.' : `Records in real time, about ${Math.round(tl.total / 1000)} seconds${withMusic ? ', sound included' : ''}. Keep this screen open.`}
+              {cantRecord
+                ? 'This browser cannot make video. Open this page in Chrome or Safari.'
+                : plan === 'fast'
+                  ? `Takes a few seconds${withMusic ? ', sound included' : ''}. Keep this screen open.`
+                  : `Records in real time, about ${Math.round(tl.total / 1000)} seconds${withMusic ? ', sound included' : ''}. Keep this screen open.`}
             </div>
           )}
-          {canShare && format !== 'story' && <div className="small">Sharing also copies the caption.</div>}
+          {format === 'reel' && plan === 'webm' && (
+            <div className="small">
+              {webm ? 'This file is WebM' : 'This browser can only make WebM video'}, which Instagram does not accept. For an MP4, make the reel in Chrome or Safari.
+            </div>
+          )}
+          {shareFirst && format !== 'story' && <div className="small">Sharing also copies the caption.</div>}
         </div>
       </section>
       {saved && <div className="tag" style={{ alignSelf: 'flex-start', background: 'var(--lime)', borderRadius: 12 }}>{saved}</div>}

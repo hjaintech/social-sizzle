@@ -16,22 +16,39 @@ export const Arrow = () => (
   </svg>
 )
 
-export function Shell(props: { step: number; label: string; onHome: () => void; footer?: ReactNode; children: ReactNode }) {
+/**
+ * The frame of every screen. With `onBack`, the header leads with a back
+ * button at the top left, where phone users look for it; the brand shrinks to
+ * its mark so the step pill still fits on a small phone.
+ */
+export function Shell(props: { step: number; label: string; onHome: () => void; onBack?: () => void; footer?: ReactNode; children: ReactNode }) {
   const [first, ...rest] = APP_NAME.split(' ')
   const typing = useTyping()
   return (
     <div className={`app${typing ? ' typing' : ''}`}>
       <header className="topbar">
-        <button className="brand" onClick={props.onHome} aria-label={`${APP_NAME}, start over`}>
-          <span className="brand-mark" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="#17131c">
-              <path d="M12 2l2.600 7.400L22 12l-7.400 2.600L12 22l-2.600-7.400L2 12l7.400-2.600z" />
-            </svg>
-          </span>
-          <span>
-            {first.toLowerCase()} {rest.length > 0 && <em>{rest.join(' ').toLowerCase()}</em>}
-          </span>
-        </button>
+        <div className="row" style={{ gap: 6, flex: 'none' }}>
+          {props.onBack && (
+            <button className="back" onClick={props.onBack} aria-label="Back to the previous step">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 5l-7 7 7 7" />
+              </svg>
+              Back
+            </button>
+          )}
+          <button className="brand" onClick={props.onHome} aria-label={`${APP_NAME}, start over`}>
+            <span className="brand-mark" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="#17131c">
+                <path d="M12 2l2.600 7.400L22 12l-7.400 2.600L12 22l-2.600-7.400L2 12l7.400-2.600z" />
+              </svg>
+            </span>
+            {!props.onBack && (
+              <span>
+                {first.toLowerCase()} {rest.length > 0 && <em>{rest.join(' ').toLowerCase()}</em>}
+              </span>
+            )}
+          </button>
+        </div>
         <span className="pill">
           {props.step}/6 · {props.label}
         </span>

@@ -220,15 +220,11 @@ export default function Arrange(props: {
       step={5}
       label={LABEL[format]}
       onHome={props.onHome}
+      onBack={props.onBack}
       footer={
         <>
           <Cta onClick={props.onNext}>{cta}</Cta>
-          <p className="note">
-            {note}.{' '}
-            <button className="link" onClick={props.onBack}>
-              Change format
-            </button>
-          </p>
+          <p className="note">{note}.</p>
         </>
       }
     >
@@ -312,10 +308,10 @@ function ReelPreview(props: { shots: Shot[]; byId: Map<string, Photo>; title: st
     const want = playing && sound && music.kind !== 'none'
     setAudioError('')
     let loaded: ReelPiece[][] = []
-    const pieces = Promise.all(
+    const pieces = loadPieces(
       props.shots.map((s) => {
         const framings = shotFramings(s, props.byId)
-        return loadPieces(s.map((id, j) => ({ url: props.byId.get(id)!.url, framing: framings[j], clip: props.byId.get(id)!.clip })))
+        return s.map((id, j) => ({ url: props.byId.get(id)!.url, framing: framings[j], clip: props.byId.get(id)!.clip }))
       }),
     ).then((p) => (loaded = p))
     const audio = want ? reelAudio(music, tl.total).catch(() => (setAudioError('Could not play that music file.'), null)) : Promise.resolve(null)

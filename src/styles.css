@@ -60,14 +60,17 @@ em { font-family: var(--serif); font-style: italic; font-weight: 400; }
 .topbar {
   position: sticky; top: 0; z-index: 5;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 10px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px;
   border-bottom: var(--bw) solid var(--ink);
   background: var(--paper);
 }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 19px; letter-spacing: -0.02em; background: none; border: 0; padding: 0; }
 .brand em { font-size: 23px; }
 .brand-mark { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: var(--bw) solid var(--ink); border-radius: 9px; background: var(--pink); box-shadow: 2px 2px 0 var(--ink); }
-.pill { font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; background: var(--ink); color: var(--lime); padding: 5px 10px; border-radius: 999px; white-space: nowrap; }
+.back { display: inline-flex; align-items: center; gap: 2px; min-height: 40px; padding: 0 12px 0 6px; border: var(--bw) solid var(--ink); border-radius: 999px; background: var(--card); font-weight: 800; font-size: 15px; box-shadow: 2px 2px 0 var(--ink); }
+.back:active { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
+.brand { min-height: 44px; }
+.pill { font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; background: var(--ink); color: var(--lime); padding: 5px 10px; border-radius: 999px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .main { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 20px 16px 20px; }
 .footer { position: sticky; bottom: 0; z-index: 4; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, var(--paper) 26%); }

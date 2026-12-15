@@ -56,6 +56,32 @@ export interface Photo {
   f: Features
   /** set when this item is a video clip */
   clip?: Clip
+  /** set when the photo is shown turned from how the file stores it */
+  upright?: Upright
+}
+
+/**
+ * How a photo is turned to sit upright. Applied in this order: the camera's
+ * EXIF orientation (only where the browser does not apply it itself), whole
+ * quarter turns, then a small tilt to level a horizon or table edge.
+ */
+export interface Turn {
+  /** EXIF orientation to apply by hand, 1 when the browser already did */
+  exif: number
+  /** quarter turns clockwise, 0 to 3 */
+  quarter: number
+  /** degrees clockwise, small; the photo is zoomed so no corner shows */
+  tilt: number
+}
+
+/** Who decided a turn: the camera tag, the on-device check, the AI check, or the user. */
+export type TurnBy = 'camera' | 'photo' | 'ai' | 'you'
+
+export interface Upright {
+  turn: Turn
+  by: TurnBy
+  /** object URL of the file as imported, so a turn can be redone from it */
+  original: string
 }
 
 /**

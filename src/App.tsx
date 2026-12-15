@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Chapter, Curation, Format, Kind, Moment, Photo } from './types'
+import type { Chapter, Curation, Format, Kind, Moment, Photo, Turn, TurnBy } from './types'
 import { aiErrorText, guessDetailsWithAI, saveKey, savedKey } from './ai/detailsGuess'
+import { checkUprightWithAI } from './ai/upright'
+import { turnOf, turnPhoto } from './lib/ingest'
 import { curate } from './lib/curate'
 import { detectMoment, momentTitle, questionsFor } from './lib/moment'
+import { loadPlaceNames } from './lib/places'
 import { buildPlan, framesOf } from './lib/story'
 import { suggestTrack, type MusicChoice } from './lib/music'
 import Dump from './screens/Dump'
@@ -13,6 +16,7 @@ import Arrange from './screens/Arrange'
 import Finish from './screens/Finish'
 
 type Step = 'dump' | 'picks' | 'details' | 'choose' | 'arrange' | 'finish'
+const STEPS: Step[] = ['dump', 'picks', 'details', 'choose', 'arrange', 'finish']
 
 /** Who settled the kind: the on-device first guess, the optional AI guess, or the user. */
 export type KindBy = 'photos' | 'ai' | 'you'
@@ -46,7 +50,7 @@ export interface Edit {
  * what the last two show.
  */
 export default function App() {
-  const [step, setStep] = useState<Step>('dump')
+  const [step, setStepNow] = useState<Step>('dump')
   const [photos, setPhotos] = useState<Photo[]>([])
   const [curation, setCuration] = useState<Curation | null>(null)
   const [detected, setDetected] = useState<Moment | null>(null)
@@ -64,6 +68,56 @@ export default function App() {
   const touched = useRef(new Set<AiField>())
   const momentRef = useRef(moment)
   momentRef.current = moment
+
+  // Turning photos upright. Turns run one at a time, each from the latest
+  // photo, so quick taps and a late AI answer never undo each other.
+  const photosRef = useRef(photos)
+  photosRef.current = photos
+  const turnQueue = useRef<Promise<void>>(Promise.resolve())
+  const uprightSeen = useRef(new Set<string>())
+  const uprightRun = useRef<AbortController | null>(null)
+  const [upright, setUpright] = useState({ working: 0, error: '' })
+
+  function turn(id: string, next: (p: Photo) => Turn | null, by: TurnBy) {
+    turnQueue.current = turnQueue.current.then(async () => {
+      const p = photosRef.current.find((x) => x.id === id)
+      const t = p && next(p)
+      // a clip plays as the phone filmed it; its still is not turned on its own
+      if (!p || !t || p.clip) return
+      try {
+        const np = await turnPhoto(p, t, by)
+        photosRef.current = photosRef.current.map((x) => (x.id === id ? np : x))
+        setPhotos((ps) => ps.map((x) => (x.id === id ? np : x)))
+      } catch {
+        /* the photo stays as it was */
+      }
+    })
+  }
+
+  // with the user's key saved, new photos get the AI check for sideways shots
+  useEffect(() => {
+    if (!aiKey) return
+    const todo = photos.filter((p) => !p.clip && !uprightSeen.current.has(p.id) && p.upright?.by !== 'you')
+    if (!todo.length) return
+    todo.forEach((p) => uprightSeen.current.add(p.id))
+    uprightRun.current ??= new AbortController()
+    const run = uprightRun.current
+    setUpright((u) => ({ working: u.working + 1, error: '' }))
+    checkUprightWithAI(todo, aiKey, run.signal)
+      .then((turns) => {
+        if (run.signal.aborted) return
+        for (const [id, q] of turns) {
+          turn(id, (p) => (p.upright?.by === 'you' ? null : { ...turnOf(p), quarter: turnOf(p).quarter + q }), 'ai')
+        }
+        setUpright((u) => ({ ...u, working: u.working - 1 }))
+      })
+      .catch((e) => {
+        if (run.signal.aborted) return
+        todo.forEach((p) => uprightSeen.current.delete(p.id))
+        setUpright((u) => ({ working: u.working - 1, error: aiErrorText(e) }))
+      })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photos, aiKey])
 
   function settleKind(by: KindBy) {
     kindByRef.current = by
@@ -158,6 +212,24 @@ export default function App() {
   const title = moment ? momentTitle(moment) : ''
   const frames = useMemo(() => (edit && curation ? framesOf(edit.chapters, curation.score) : []), [edit, curation])
 
+  // Each screen is a browser history entry, so the phone's own back gesture
+  // and the back arrow in the header both go back one screen instead of
+  // leaving the app.
+  useEffect(() => {
+    history.replaceState({ step: 'dump' }, '')
+    const onPop = (e: PopStateEvent) => {
+      const s = (e.state as { step?: Step } | null)?.step
+      setStepNow(s && STEPS.includes(s) ? s : 'dump')
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  function setStep(next: Step) {
+    history.pushState({ step: next }, '')
+    setStepNow(next)
+  }
+  const back = () => history.back()
+
   const home = () => {
     if (step === 'dump' || window.confirm('Start over? Your picks and details will be cleared.')) restart()
   }
@@ -165,7 +237,12 @@ export default function App() {
     photos.forEach((p) => {
       URL.revokeObjectURL(p.url)
       if (p.clip) URL.revokeObjectURL(p.clip.src)
+      if (p.upright && p.upright.original !== p.url) URL.revokeObjectURL(p.upright.original)
     })
+    uprightRun.current?.abort()
+    uprightRun.current = null
+    uprightSeen.current.clear()
+    setUpright({ working: 0, error: '' })
     setPhotos([])
     setCuration(null)
     setDetected(null)
@@ -174,12 +251,18 @@ export default function App() {
     aiRun.current?.abort()
     setAi(AI_IDLE)
     resetAnswers()
-    setStep('dump')
+    // unwind the screens behind this one, so back from the first screen leaves cleanly
+    const depth = STEPS.indexOf((history.state as { step?: Step } | null)?.step ?? 'dump')
+    if (depth > 0) history.go(-depth)
+    setStepNow('dump')
   }
 
-  function toDetails() {
+  async function toDetails() {
     if (!curation) return
     const kept = curation.keptIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p)
+    // usually loaded already, from the moment located photos were added; if
+    // it fails, the short built-in list still names the well-known places
+    if (kept.some((p) => p.geo)) await loadPlaceNames().catch(() => {})
     const found = detectMoment(kept)
     setDetected(found)
     // keep answers already given if the user came back to swap a photo; a
@@ -209,6 +292,7 @@ export default function App() {
         onPhotos={setPhotos}
         onHome={home}
         onNext={() => {
+          if (photos.some((p) => p.geo)) loadPlaceNames().catch(() => {})
           setCuration(curate(photos))
           setMoment(null)
           resetAnswers()
@@ -218,7 +302,19 @@ export default function App() {
     )
   }
   if (step === 'picks' || !moment || !detected) {
-    return <Picks photos={photos} curation={curation} onChange={setCuration} onNext={toDetails} onBack={() => setStep('dump')} onHome={home} />
+    return (
+      <Picks
+        photos={photos}
+        curation={curation}
+        checking={upright.working > 0}
+        checkError={upright.error}
+        onTurn={(id, next) => turn(id, next, 'you')}
+        onChange={setCuration}
+        onNext={toDetails}
+        onBack={back}
+        onHome={home}
+      />
+    )
   }
   if (step === 'details' || !edit) {
     const kept = curation.keptIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p)
@@ -249,7 +345,7 @@ export default function App() {
           }
         }}
         onNext={toChoose}
-        onBack={() => setStep('picks')}
+        onBack={back}
         onHome={home}
       />
     )
@@ -262,7 +358,7 @@ export default function App() {
         byId={byId}
         kept={curation.keptIds.length}
         onHome={home}
-        onBack={() => setStep('details')}
+        onBack={back}
         onPick={(f) => {
           setFormat(f)
           setStep('arrange')
@@ -271,7 +367,7 @@ export default function App() {
     )
   }
   if (step === 'arrange') {
-    return <Arrange format={format} edit={edit} title={title} frames={frames} byId={byId} heroes={edit.heroes} onEdit={setEdit} onNext={() => setStep('finish')} onBack={() => setStep('choose')} onHome={home} />
+    return <Arrange format={format} edit={edit} title={title} frames={frames} byId={byId} heroes={edit.heroes} onEdit={setEdit} onNext={() => setStep('finish')} onBack={back} onHome={home} />
   }
   return (
     <Finish
@@ -282,7 +378,7 @@ export default function App() {
       frames={frames}
       byId={byId}
       onVoice={(voice) => setMoment({ ...moment, voice })}
-      onBack={() => setStep('arrange')}
+      onBack={back}
       onRestart={restart}
       onHome={home}
     />

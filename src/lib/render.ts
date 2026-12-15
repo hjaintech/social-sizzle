@@ -1,7 +1,8 @@
 import type { Timeline } from './reel'
 import type { Framing } from './frame'
+import { REEL_H, REEL_W, canEncodeMp4, encodeMp4 } from './mp4'
 import type { Clip } from '../types'
-import { loadClip, pauseClip, syncClip } from './clip'
+import { clipFrames, loadClip, pauseClip, seekClip, syncClip, type ClipFrames } from './clip'
 
 const INK = '#17131c'
 const FONT = "'Bricolage Grotesque', system-ui, sans-serif"
@@ -21,7 +22,7 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
   return hit
 }
 
-type Drawable = (CanvasImageSource & { width: number; height: number }) | HTMLVideoElement
+type Drawable = (CanvasImageSource & { width: number; height: number }) | HTMLVideoElement | OffscreenCanvas
 
 /** A video element's width and height attributes are not its picture size. */
 function sizeOf(img: Drawable): { width: number; height: number } {
@@ -197,7 +198,7 @@ const FADE_MS = 320
 export interface ReelPiece {
   img: HTMLImageElement
   framing: Framing
-  clip?: { video: HTMLVideoElement; clip: Clip }
+  clip?: { video: HTMLVideoElement; clip: Clip; frame?: HTMLCanvasElement | OffscreenCanvas }
 }
 
 /**
@@ -209,8 +210,9 @@ function drawShot(ctx: CanvasRenderingContext2D, shot: ReelPiece[], index: numbe
   const c = shot[0].clip
   if (shot.length === 1 && c) {
     // a clip moves by itself: no push in
-    const ready = syncClip(c.video, c.clip, at, playing)
-    drawFramed(ctx, ready ? c.video : shot[0].img, shot[0].framing, 0, 0, w, h)
+    // an export decoding frame by frame hands the frame in; otherwise the video plays
+    const src = c.frame ?? (syncClip(c.video, c.clip, at, playing) ? c.video : shot[0].img)
+    drawFramed(ctx, src, shot[0].framing, 0, 0, w, h)
     return
   }
   if (shot.length === 1) {
@@ -256,23 +258,6 @@ export function drawReel(ctx: CanvasRenderingContext2D, shots: ReelPiece[][], tl
   }
 }
 
-/** Stops every clip of a reel, when its preview or recording ends. */
-export function stopClips(shots: ReelPiece[][]) {
-  for (const s of shots) for (const p of s) if (p.clip) pauseClip(p.clip.video)
-}
-
-/** Loads a reel shot's photos, and the video of a clip shot. */
-export function loadPieces(shot: Array<{ url: string; framing: Framing; clip?: Clip }>): Promise<ReelPiece[]> {
-  return Promise.all(
-    shot.map(async (p) => {
-      const img = await loadImage(p.url)
-      // a clip this browser will not play falls back to its poster
-      const video = p.clip ? await loadClip(p.clip).catch(() => null) : null
-      return { img, framing: p.framing, clip: video && p.clip ? { video, clip: p.clip } : undefined }
-    }),
-  )
-}
-
 export function reelMime(withAudio = false): { mime: string; ext: string } | null {
   if (typeof MediaRecorder === 'undefined') return null
   const options = [
@@ -291,10 +276,29 @@ export function reelMime(withAudio = false): { mime: string; ext: string } | nul
   return options.find((o) => MediaRecorder.isTypeSupported(o.mime)) ?? null
 }
 
+/** How this browser will make the reel: encoded fast to MP4, recorded live to MP4, or only to WebM. */
+export type ReelPlan = 'fast' | 'mp4' | 'webm' | null
+
+export async function reelPlan(withAudio: boolean): Promise<ReelPlan> {
+  if (await canEncodeMp4()) return 'fast'
+  const type = reelMime(withAudio)
+  return type ? (type.ext === 'mp4' ? 'mp4' : 'webm') : null
+}
+
+export interface ReelFile {
+  blob: Blob
+  ext: string
+  /** false for WebM, which Instagram does not take */
+  instagramReady: boolean
+}
+
 /**
- * Records the reel in real time from a canvas, with `audio` mixed in when given.
- * A 26 second reel takes 26 seconds. Safari only lets audio start from a
- * tap, so make `audioContext` with unlockAudio() before the first await.
+ * Makes the reel file, with `audio` under it when given. Where the browser can
+ * encode H.264 (Chrome, Edge, Safari, Firefox on desktop) the reel is encoded
+ * frame by frame to MP4, faster than real time. Elsewhere it is recorded live
+ * with MediaRecorder: a 26 second reel takes 26 seconds. Safari only lets that
+ * live audio start from a tap, so make `audioContext` with unlockAudio()
+ * before the first await.
  */
 export async function recordReel(
   shots: Array<Array<{ url: string; framing: Framing; clip?: Clip }>>,
@@ -303,13 +307,103 @@ export async function recordReel(
   audio: Promise<AudioBuffer | null>,
   onProgress: (p: number) => void,
   audioContext?: AudioContext | null,
-): Promise<{ blob: Blob; ext: string }> {
+): Promise<ReelFile> {
+  if (await canEncodeMp4()) {
+    try {
+      const [buffer, pieces] = await Promise.all([audio, loadPieces(shots)])
+      await document.fonts?.ready
+      const canvas = document.createElement('canvas')
+      canvas.width = REEL_W
+      canvas.height = REEL_H
+      const ctx = canvas.getContext('2d')!
+      // clips are stepped frame by frame here, not played
+      const frames = await openFrames(pieces)
+      const blob = await encodeMp4(
+        canvas,
+        tl.total,
+        async (t) => {
+          await stepClips(pieces, tl, t, frames)
+          drawReel(ctx, pieces, tl, t, REEL_W, REEL_H, title, false)
+        },
+        buffer,
+        onProgress,
+      ).finally(() => {
+        closeFrames(frames)
+        stopClips(pieces)
+      })
+      void audioContext?.close()
+      return { blob, ext: 'mp4', instagramReady: true }
+    } catch (e) {
+      // an encoder can still refuse at run time; record live instead
+      console.warn('MP4 encode failed, recording live instead', e)
+      onProgress(0)
+    }
+  }
+  return recordLive(shots, tl, title, audio, onProgress, audioContext)
+}
+
+/** Loads every shot's photos, and the video of each clip shot. A clip this browser will not play falls back to its still. */
+export function loadPieces(shots: Array<Array<{ url: string; framing: Framing; clip?: Clip }>>): Promise<ReelPiece[][]> {
+  return Promise.all(
+    shots.map((s) =>
+      Promise.all(
+        s.map(async (p) => {
+          const [img, video] = await Promise.all([loadImage(p.url), p.clip ? loadClip(p.clip).catch(() => null) : null])
+          return { img, framing: p.framing, clip: video && p.clip ? { video, clip: p.clip } : undefined }
+        }),
+      ),
+    ),
+  )
+}
+
+/** Stops every clip of a reel, when its preview or export ends. */
+export function stopClips(shots: ReelPiece[][]) {
+  for (const s of shots) for (const p of s) if (p.clip) pauseClip(p.clip.video)
+}
+
+/** Frame-by-frame readers for the clips of an export, one per clip shot. */
+async function openFrames(shots: ReelPiece[][]): Promise<Map<ReelPiece, ClipFrames | null>> {
+  const out = new Map<ReelPiece, ClipFrames | null>()
+  for (const s of shots) if (s.length === 1 && s[0].clip) out.set(s[0], await clipFrames(s[0].clip.clip, REEL_H))
+  return out
+}
+
+function closeFrames(frames: Map<ReelPiece, ClipFrames | null>) {
+  for (const [piece, f] of frames) {
+    f?.close()
+    if (piece.clip) piece.clip.frame = undefined
+  }
+}
+
+/** Before drawing frame `t` of an export: gets each clip on screen to its exact frame. */
+async function stepClips(shots: ReelPiece[][], tl: Timeline, t: number, frames: Map<ReelPiece, ClipFrames | null>) {
+  const time = Math.max(0, Math.min(t, tl.total - 1))
+  let i = 0
+  while (i < shots.length - 1 && time >= tl.starts[i + 1]) i++
+  for (const k of [i, i + 1]) {
+    const piece = shots[k]?.[0]
+    if (!piece?.clip || shots[k].length !== 1) continue
+    const at = time - tl.starts[k]
+    const reader = frames.get(piece)
+    if (reader) piece.clip.frame = (await reader.at(at)) ?? undefined
+    else await seekClip(piece.clip.video, piece.clip.clip, at)
+  }
+}
+
+async function recordLive(
+  shots: Array<Array<{ url: string; framing: Framing; clip?: Clip }>>,
+  tl: Timeline,
+  title: string,
+  audio: Promise<AudioBuffer | null>,
+  onProgress: (p: number) => void,
+  audioContext?: AudioContext | null,
+): Promise<ReelFile> {
   const ac = audioContext ?? (typeof AudioContext !== 'undefined' ? new AudioContext() : null)
   try {
     const buffer = await audio
     const type = reelMime(!!buffer)
     if (!type) throw new Error('This browser cannot record video.')
-    const pieces = await Promise.all(shots.map(loadPieces))
+    const pieces = await loadPieces(shots)
     await document.fonts?.ready
     const canvas = document.createElement('canvas')
     canvas.width = 720
@@ -348,7 +442,7 @@ export async function recordReel(
     await stopped
     source?.stop()
     stopClips(pieces)
-    return { blob: new Blob(chunks, { type: type.mime.split(';')[0] }), ext: type.ext }
+    return { blob: new Blob(chunks, { type: type.mime.split(';')[0] }), ext: type.ext, instagramReady: type.ext === 'mp4' }
   } finally {
     void ac?.close()
   }
@@ -356,44 +450,71 @@ export async function recordReel(
 
 /**
  * A story frame from a clip: the clip's stretch with the frame's words on top,
- * recorded in real time at story size. Muted; Instagram adds music.
+ * at story size. Encoded to MP4 frame by frame where the browser can, else
+ * recorded live. Muted; Instagram adds music.
  */
 export async function recordStoryClip(posterUrl: string, clip: Clip, framing: Framing, overlay: Overlay, onProgress: (p: number) => void): Promise<{ blob: Blob; ext: string }> {
-  const type = reelMime()
-  if (!type) throw new Error('This browser cannot record video.')
-  const [piece] = await loadPieces([{ url: posterUrl, framing, clip }])
+  const [[piece]] = await loadPieces([[{ url: posterUrl, framing, clip }]])
   await document.fonts?.ready
-  const canvas = document.createElement('canvas')
-  canvas.width = 720
-  canvas.height = 1280
-  const ctx = canvas.getContext('2d')!
   const total = Math.max(1000, clip.length * 1000)
-  const draw = (at: number) => {
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')!
+  const draw = (at: number, playing: boolean) => {
     ctx.fillStyle = INK
     ctx.fillRect(0, 0, canvas.width, canvas.height)
-    const ready = piece.clip ? syncClip(piece.clip.video, clip, at, true) : false
-    drawFramed(ctx, ready && piece.clip ? piece.clip.video : piece.img, framing, 0, 0, canvas.width, canvas.height)
+    const c = piece.clip
+    drawFramed(ctx, c?.frame ?? (c && syncClip(c.video, clip, at, playing) ? c.video : piece.img), framing, 0, 0, canvas.width, canvas.height)
     drawOverlay(ctx, canvas.width, canvas.height, overlay)
   }
-  const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: type.mime, videoBitsPerSecond: 5_000_000 })
-  const chunks: Blob[] = []
-  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data)
-  const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
-  draw(0)
-  recorder.start(250)
-  const t0 = performance.now()
-  await new Promise<void>((resolve) => {
-    const tick = () => {
-      const t = performance.now() - t0
-      draw(t)
-      onProgress(Math.min(1, t / total))
-      if (t >= total) resolve()
-      else setTimeout(tick, 1000 / 30)
+  try {
+    if (await canEncodeMp4()) {
+      canvas.width = REEL_W
+      canvas.height = REEL_H
+      const frames = await openFrames([[piece]])
+      try {
+        const blob = await encodeMp4(
+          canvas,
+          total,
+          async (t) => {
+            await stepClips([[piece]], { starts: [0], lengths: [total], total }, t, frames)
+            draw(t, false)
+          },
+          null,
+          onProgress,
+        )
+        return { blob, ext: 'mp4' }
+      } catch (e) {
+        console.warn('MP4 encode failed, recording live instead', e)
+        onProgress(0)
+      } finally {
+        closeFrames(frames)
+      }
     }
-    tick()
-  })
-  recorder.stop()
-  await stopped
-  if (piece.clip) pauseClip(piece.clip.video)
-  return { blob: new Blob(chunks, { type: type.mime.split(';')[0] }), ext: type.ext }
+    const type = reelMime()
+    if (!type) throw new Error('This browser cannot record video.')
+    canvas.width = 720
+    canvas.height = 1280
+    const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: type.mime, videoBitsPerSecond: 5_000_000 })
+    const chunks: Blob[] = []
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data)
+    const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
+    draw(0, true)
+    recorder.start(250)
+    const t0 = performance.now()
+    await new Promise<void>((resolve) => {
+      const tick = () => {
+        const t = performance.now() - t0
+        draw(t, true)
+        onProgress(Math.min(1, t / total))
+        if (t >= total) resolve()
+        else setTimeout(tick, 1000 / 30)
+      }
+      tick()
+    })
+    recorder.stop()
+    await stopped
+    return { blob: new Blob(chunks, { type: type.mime.split(';')[0] }), ext: type.ext }
+  } finally {
+    if (piece.clip) pauseClip(piece.clip.video)
+  }
 }
