@@ -77,7 +77,8 @@ export function factsOf(m: Moment) {
     places,
     area,
     when: `${whenText(m)}, ${days > 1 ? `${days} days` : dayPart(m.start).toLowerCase()}`,
-    who: m.who,
+    // who was there is never sent: captions must not point at a person
+    who: '',
     highlight: m.highlight.trim(),
   }
 }

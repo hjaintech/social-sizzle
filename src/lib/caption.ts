@@ -1,14 +1,24 @@
 import type { Moment, Voice } from '../types'
 import { areaName, dayCount, dayPart, momentTitle, numberWord, placeNames, whenText } from './moment'
 
-const WHO_PHRASE: Record<string, string> = {
-  Partner: 'Just the two of us.',
-  Friends: 'With the crew.',
-  Family: 'With the family.',
-  Solo: 'Solo, and happy about it.',
-  Team: 'With the team.',
-  Colleagues: 'With the team.',
-  Mine: 'My own party, for once.',
+/**
+ * Short captions are a casual one-liner, a mood rather than a recap of the
+ * day. Harshit's call: never say who was there (no partner, friends, family),
+ * so nothing in the caption points at a person. {place} lines are used only
+ * when the set has a place.
+ */
+const SHORT_LINES: Record<string, string[]> = {
+  trip: ['{place}, you were worth it.', 'Out of office, clearly.', 'Collecting views, not things.', 'Would go back tomorrow.', 'Camera roll: full. Heart: also full.'],
+  meal: ['Ate well. No notes.', 'Good food, good mood.', '{place} fed me well.', 'Calories do not count today.', 'Worth every bite.'],
+  event: ['Glad I showed up.', 'Worth leaving the house for.', '{place}, good call.', 'Came, saw, took too many photos.'],
+  party: ['Still recovering.', 'Ten out of ten, would do again.', 'Good night, no regrets.', 'Some nights just work.'],
+  everyday: ['Just a good day.', 'Small things, good day.', 'Saving this one for later.', 'Nothing special. Everything nice.'],
+}
+
+/** One casual line for the set, picked by its start time so it stays put. */
+function shortLine(m: Moment, place: string): string {
+  const pool = (SHORT_LINES[m.kind ?? 'everyday'] ?? SHORT_LINES.everyday).filter((l) => place || !l.includes('{place}'))
+  return pool[Math.floor(m.start / 60000) % pool.length].replace('{place}', place)
 }
 
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
@@ -16,14 +26,13 @@ const list = (items: string[]) => (items.length <= 1 ? items.join('') : `${items
 
 /**
  * Writes a caption from the moment's fields and nothing else: what it was,
- * where, when, who, and the highlight the user picked. No detail is invented,
- * so a field left empty simply drops its sentence.
+ * where, when and the highlight the user picked; never who was there.
+ * No detail is invented, so a field left empty simply drops its sentence.
  */
 export function writeCaption(m: Moment, voice: Voice): string {
   const names = placeNames(m)
   const area = areaName(m)
   const days = dayCount(m)
-  const who = WHO_PHRASE[m.who] ?? ''
   const hl = m.highlight.trim()
   const name = m.name.trim()
   const place = names[0] ?? ''
@@ -31,7 +40,7 @@ export function writeCaption(m: Moment, voice: Voice): string {
 
   if (m.kind === 'trip') {
     const daysText = days > 1 ? `${cap(numberWord(days))} days` : 'One day'
-    if (voice === 'short') return [`${area || name || 'Away'} in ${numberWord(days)} day${days > 1 ? 's' : ''}.`, hl && `${hl} was the whole point.`].filter(Boolean).join(' ')
+    if (voice === 'short') return shortLine(m, area || place)
     if (voice === 'guide') {
       const lines = [`${days} day${days > 1 ? 's' : ''} in ${area || name || 'one trip'}, in order:`]
       names.forEach((n, i) => lines.push(`${i + 1}. ${n}${hl && n === hl ? ', the highlight' : ''}`))
@@ -41,7 +50,6 @@ export function writeCaption(m: Moment, voice: Voice): string {
     return [
       names.length > 1 ? `${daysText}, ${numberWord(names.length)} stops, one overfull camera roll.` : `${daysText} in ${area || 'one place'}.`,
       names.length > 1 && `${list(names)}.`,
-      who,
       hl && `${hl} still wins.`,
     ]
       .filter(Boolean)
@@ -53,7 +61,7 @@ export function writeCaption(m: Moment, voice: Voice): string {
   // a place the user typed is usually a venue ("at"); one read from GPS is a city ("in")
   const typed = m.places.find((p) => p.name)?.area === ''
   const at = place ? ` ${typed ? 'at' : 'in'} ${place}` : ''
-  if (voice === 'short') return [`${cap(what)}${at}.`, hl && `Came for ${hl.toLowerCase()}.`].filter(Boolean).join(' ')
+  if (voice === 'short') return shortLine(m, place)
   if (voice === 'guide') {
     return [
       `${cap(what)}, the short version:`,
@@ -65,7 +73,7 @@ export function writeCaption(m: Moment, voice: Voice): string {
       .filter(Boolean)
       .join('\n')
   }
-  return [`${cap(what)}${at}${days > 1 ? `, ${numberWord(days)} days of it` : ''}.`, who, hl && `${hl} was the best part.`].filter(Boolean).join(' ')
+  return [`${cap(what)}${at}${days > 1 ? `, ${numberWord(days)} days of it` : ''}.`, hl && `${hl} was the best part.`].filter(Boolean).join(' ')
 }
 
 const tag = (s: string) => '#' + s.toLowerCase().replace(/[^a-z0-9]+/g, '')
@@ -84,7 +92,7 @@ export function hashtags(m: Moment): string[] {
 /** The facts a caption was built from, shown so the user can see nothing was made up. */
 export function usedDetails(m: Moment): string[] {
   const a = new Date(m.start)
-  return [momentTitle(m), whenText(m).replace(` ${a.getFullYear()}`, ''), m.who, m.highlight].filter((s) => s && s.trim())
+  return [momentTitle(m), whenText(m).replace(` ${a.getFullYear()}`, ''), m.highlight].filter((s) => s && s.trim())
 }
 
 /** Words on the story's title frame, since a story has no caption. Other frames carry their chapter's sticker. */

@@ -18,7 +18,7 @@ const LINE_MAX = 28
 
 const VOICES = {
   warm: 'Warm: two or three short sentences in the first person, like telling a friend.',
-  short: 'Short: one line, under twelve words.',
+  short: 'Short: one casual line, under ten words.',
   guide: 'Guide: a short intro line, then a few plain lines someone could save and use (where, when, best part), each on its own line. The last line invites people to save it.',
 } as const
 type Voice = keyof typeof VOICES
@@ -33,8 +33,9 @@ Hard rules:
 - No emoji. No hashtags (they are added separately). No quotation marks around the whole text.
 - Do not describe people's bodies or looks.
 - Write as the person posting. Never talk about the photos, the details or this request (no "in these photos", no remarks that something does not match). If a detail does not fit the photos, leave it out.
+- Never mention who was there or any relationship: no partner, friends, family, team, colleagues, crew, "we" or "us". Nothing that points at a person.
 
-caption: the post caption in the requested voice. Empty when not asked for.
+caption: the post caption in the requested voice. Keep it generic and casual: a mood or a throwaway one-liner someone would actually post, not a description of what happened or what is in the photos. Do not list dishes, sights or activities. A place token is fine, at most once. Empty when not asked for.
 lines: exactly one line per photo marked for lines, in the order they are shown. Each is two to five words, at most ${LINE_MAX} characters, a quirky label for what that photo shows, no full stop at the end. Lines should differ from each other. An empty list when no lines are asked for.`
 
 /** The user's details as the browser sends them: places only as a count of tokens. */
@@ -94,7 +95,6 @@ export function factsText(f: Facts): string {
     places.length > 0 && `Places, in order: ${places.join(', ')}`,
     f.area && 'The wider area: {AREA}',
     f.when && `When: ${f.when}`,
-    f.who && `Who with: ${f.who}`,
     f.highlight && `Best part, in their words: ${f.highlight}`,
   ].filter(Boolean)
   return `Details:\n${lines.join('\n')}`

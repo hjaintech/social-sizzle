@@ -23,7 +23,7 @@ Hard rules:
 - Describe only what is plainly visible, plus the details given. Never invent names of people, dishes, venues, events or cities.
 - Places are given only as tokens such as {PLACE1}. To mention a place, write its token exactly, with the braces; use a place in at most one sticker. Never write a place name yourself and never make up a token.
 - No emoji, no hashtags, no quotation marks.
-- Do not describe people's bodies or looks.
+- Do not describe people's bodies or looks, and never say who they are or how they relate (no partner, friends, family, team).
 - Write as the person posting. Never talk about the photos, the details or this request (no "in these photos", no remarks that something does not match). If a detail does not fit the photos, leave it out.
 Return exactly one entry per part, in order.`
 
