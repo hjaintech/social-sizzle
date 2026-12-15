@@ -1,4 +1,4 @@
-import { LAST_SHOT_MS, SHOT_MS, reelMs } from './story'
+import type { Timeline } from './reel'
 import type { Framing } from './frame'
 
 const INK = '#17131c'
@@ -40,9 +40,10 @@ function soft(img: Drawable): HTMLCanvasElement {
 /**
  * Draws `img` into the box as `framing` says: its crop filling the box, or the
  * whole photo on a blurred fill of itself. `zoom` above 1 pushes in toward the
- * middle of what is shown, for the reel's slow moves.
+ * middle of what is shown, for the reel's slow moves. `pan`, from -1 to 1,
+ * slides the view across the room that zoom leaves, for a sideways move.
  */
-export function drawFramed(ctx: CanvasRenderingContext2D, img: Drawable, framing: Framing, x: number, y: number, w: number, h: number, zoom = 1) {
+export function drawFramed(ctx: CanvasRenderingContext2D, img: Drawable, framing: Framing, x: number, y: number, w: number, h: number, zoom = 1, pan = 0) {
   ctx.save()
   ctx.beginPath()
   ctx.rect(x, y, w, h)
@@ -51,7 +52,7 @@ export function drawFramed(ctx: CanvasRenderingContext2D, img: Drawable, framing
     const c = framing.crop
     const cw = (c.w * img.width) / zoom
     const ch = (c.h * img.height) / zoom
-    const cx = (c.x + c.w / 2) * img.width
+    const cx = (c.x + c.w / 2) * img.width + (pan * (c.w * img.width - cw)) / 2
     const cy = (c.y + c.h / 2) * img.height
     // the crop is chosen for this box's shape; tiny rounding drift is absorbed by cover scaling
     const scale = Math.max(w / cw, h / ch)
@@ -69,7 +70,7 @@ export function drawFramed(ctx: CanvasRenderingContext2D, img: Drawable, framing
     const s = Math.min(w / img.width, h / img.height) * zoom
     const dw = img.width * s
     const dh = img.height * s
-    ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh)
+    ctx.drawImage(img, x + (w - dw) / 2 + (pan * Math.max(0, dw - w)) / 2, y + (h - dh) / 2, dw, dh)
   }
   ctx.restore()
 }
@@ -171,39 +172,79 @@ export async function shareOrDownload(files: Array<{ blob: Blob; name: string }>
   return 'downloaded'
 }
 
+/** An audio context made and resumed inside a tap, before any await, so every browser lets it play. */
+export function unlockAudio(): AudioContext | null {
+  if (typeof AudioContext === 'undefined') return null
+  const ac = new AudioContext()
+  void ac.resume()
+  return ac
+}
+
 const FADE_MS = 320
 
-/** Draws the reel at time `t`: slow push in or out on each shot, a short dissolve between shots. */
-export function drawReel(ctx: CanvasRenderingContext2D, imgs: HTMLImageElement[], framings: Framing[], t: number, w: number, h: number, title: string) {
+/** One photo of a reel shot, loaded and framed for its box. */
+export interface ReelPiece {
+  img: HTMLImageElement
+  framing: Framing
+}
+
+/**
+ * Draws shot `index` at `at` ms into it. A single photo pushes slowly in or out.
+ * A split shot stacks two wide photos that drift sideways in opposite directions.
+ */
+function drawShot(ctx: CanvasRenderingContext2D, shot: ReelPiece[], index: number, at: number, len: number, w: number, h: number) {
+  const p = Math.max(0, Math.min(1, at / len))
+  if (shot.length === 1) {
+    const zoom = index % 2 === 0 ? 1 + 0.08 * p : 1.08 - 0.08 * p
+    drawFramed(ctx, shot[0].img, shot[0].framing, 0, 0, w, h, zoom)
+    return
+  }
+  const gap = Math.max(4, Math.round(h * 0.008))
+  const top = Math.round((h - gap) / 2)
+  ctx.fillStyle = INK
+  ctx.fillRect(0, top, w, gap)
+  const ease = p * p * (3 - 2 * p) * 0.6 + p * 0.4
+  const pan = -1 + 2 * ease
+  drawFramed(ctx, shot[0].img, shot[0].framing, 0, 0, w, top, 1.12, pan)
+  drawFramed(ctx, shot[1].img, shot[1].framing, 0, top + gap, w, h - top - gap, 1.12, -pan)
+}
+
+/** Draws the reel at time `t`: each shot moves slowly, with a short dissolve between shots. */
+export function drawReel(ctx: CanvasRenderingContext2D, shots: ReelPiece[][], tl: Timeline, t: number, w: number, h: number, title: string) {
   ctx.fillStyle = INK
   ctx.fillRect(0, 0, w, h)
-  if (!imgs.length) return
-  const total = reelMs(imgs.length)
-  const time = Math.max(0, Math.min(t, total - 1))
-  const i = Math.min(imgs.length - 1, Math.floor(time / SHOT_MS))
-  const start = i * SHOT_MS
-  const length = i === imgs.length - 1 ? LAST_SHOT_MS : SHOT_MS
-  const zoomAt = (index: number, at: number, len: number) => {
-    const p = Math.max(0, Math.min(1, at / len))
-    return index % 2 === 0 ? 1 + 0.08 * p : 1.08 - 0.08 * p
-  }
-  drawFramed(ctx, imgs[i], framings[i], 0, 0, w, h, zoomAt(i, time - start, length))
+  if (!shots.length) return
+  const time = Math.max(0, Math.min(t, tl.total - 1))
+  let i = 0
+  while (i < shots.length - 1 && time >= tl.starts[i + 1]) i++
+  const start = tl.starts[i]
+  const length = tl.lengths[i]
+  drawShot(ctx, shots[i], i, time - start, length, w, h)
   const left = start + length - time
-  if (i < imgs.length - 1 && left < FADE_MS) {
+  if (i < shots.length - 1 && left < FADE_MS) {
     ctx.globalAlpha = 1 - left / FADE_MS
-    drawFramed(ctx, imgs[i + 1], framings[i + 1], 0, 0, w, h, zoomAt(i + 1, -left, SHOT_MS))
+    ctx.fillStyle = INK
+    ctx.fillRect(0, 0, w, h)
+    drawShot(ctx, shots[i + 1], i + 1, -left, tl.lengths[i + 1], w, h)
     ctx.globalAlpha = 1
   }
   if (i === 0 && title) {
-    ctx.globalAlpha = Math.max(0, Math.min(1, (SHOT_MS - time) / 400))
+    ctx.globalAlpha = Math.max(0, Math.min(1, (length - time) / 400))
     drawOverlay(ctx, w, h, { title })
     ctx.globalAlpha = 1
   }
 }
 
-export function reelMime(): { mime: string; ext: string } | null {
+export function reelMime(withAudio = false): { mime: string; ext: string } | null {
   if (typeof MediaRecorder === 'undefined') return null
   const options = [
+    ...(withAudio
+      ? [
+          { mime: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4' },
+          { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
+          { mime: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+        ]
+      : []),
     { mime: 'video/mp4;codecs=avc1.42E01E', ext: 'mp4' },
     { mime: 'video/mp4', ext: 'mp4' },
     { mime: 'video/webm;codecs=vp9', ext: 'webm' },
@@ -212,36 +253,64 @@ export function reelMime(): { mime: string; ext: string } | null {
   return options.find((o) => MediaRecorder.isTypeSupported(o.mime)) ?? null
 }
 
-/** Records the reel in real time from a canvas. A 26 second reel takes 26 seconds. */
-export async function recordReel(urls: string[], framings: Framing[], title: string, onProgress: (p: number) => void): Promise<{ blob: Blob; ext: string }> {
-  const type = reelMime()
-  if (!type) throw new Error('This browser cannot record video.')
-  const imgs = await Promise.all(urls.map(loadImage))
-  await document.fonts?.ready
-  const canvas = document.createElement('canvas')
-  canvas.width = 720
-  canvas.height = 1280
-  const ctx = canvas.getContext('2d')!
-  const total = reelMs(imgs.length)
-  const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: type.mime, videoBitsPerSecond: 6_000_000 })
-  const chunks: Blob[] = []
-  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data)
-  const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
-  drawReel(ctx, imgs, framings, 0, canvas.width, canvas.height, title)
-  recorder.start(250)
-  const t0 = performance.now()
-  await new Promise<void>((resolve) => {
-    // setTimeout, not requestAnimationFrame: the recording must keep going in a background tab
-    const tick = () => {
-      const t = performance.now() - t0
-      drawReel(ctx, imgs, framings, t, canvas.width, canvas.height, title)
-      onProgress(Math.min(1, t / total))
-      if (t >= total) resolve()
-      else setTimeout(tick, 1000 / 30)
+/**
+ * Records the reel in real time from a canvas, with `audio` mixed in when given.
+ * A 26 second reel takes 26 seconds. Safari only lets audio start from a
+ * tap, so make `audioContext` with unlockAudio() before the first await.
+ */
+export async function recordReel(
+  shots: Array<Array<{ url: string; framing: Framing }>>,
+  tl: Timeline,
+  title: string,
+  audio: Promise<AudioBuffer | null>,
+  onProgress: (p: number) => void,
+  audioContext?: AudioContext | null,
+): Promise<{ blob: Blob; ext: string }> {
+  const ac = audioContext ?? (typeof AudioContext !== 'undefined' ? new AudioContext() : null)
+  try {
+    const buffer = await audio
+    const type = reelMime(!!buffer)
+    if (!type) throw new Error('This browser cannot record video.')
+    const pieces = await Promise.all(shots.map((s) => Promise.all(s.map(async (p) => ({ img: await loadImage(p.url), framing: p.framing })))))
+    await document.fonts?.ready
+    const canvas = document.createElement('canvas')
+    canvas.width = 720
+    canvas.height = 1280
+    const ctx = canvas.getContext('2d')!
+    const stream = canvas.captureStream(30)
+    let source: AudioBufferSourceNode | null = null
+    if (buffer && ac) {
+      await ac.resume()
+      const dest = ac.createMediaStreamDestination()
+      source = ac.createBufferSource()
+      source.buffer = buffer
+      source.connect(dest)
+      dest.stream.getAudioTracks().forEach((track) => stream.addTrack(track))
     }
-    tick()
-  })
-  recorder.stop()
-  await stopped
-  return { blob: new Blob(chunks, { type: type.mime.split(';')[0] }), ext: type.ext }
+    const recorder = new MediaRecorder(stream, { mimeType: type.mime, videoBitsPerSecond: 6_000_000, audioBitsPerSecond: 160_000 })
+    const chunks: Blob[] = []
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data)
+    const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
+    drawReel(ctx, pieces, tl, 0, canvas.width, canvas.height, title)
+    recorder.start(250)
+    source?.start()
+    const t0 = performance.now()
+    await new Promise<void>((resolve) => {
+      // setTimeout, not requestAnimationFrame: the recording must keep going in a background tab
+      const tick = () => {
+        const t = performance.now() - t0
+        drawReel(ctx, pieces, tl, t, canvas.width, canvas.height, title)
+        onProgress(Math.min(1, t / tl.total))
+        if (t >= tl.total) resolve()
+        else setTimeout(tick, 1000 / 30)
+      }
+      tick()
+    })
+    recorder.stop()
+    await stopped
+    source?.stop()
+    return { blob: new Blob(chunks, { type: type.mime.split(';')[0] }), ext: type.ext }
+  } finally {
+    void ac?.close()
+  }
 }

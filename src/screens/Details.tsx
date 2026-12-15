@@ -85,15 +85,11 @@ export default function Details(props: {
       step={3}
       label="details"
       onHome={props.onHome}
+      onBack={props.onBack}
       footer={
         <>
           <Cta onClick={props.onNext}>Pick a format</Cta>
-          <p className="note">
-            Every question is optional.{' '}
-            <button className="link" onClick={props.onBack}>
-              Back
-            </button>
-          </p>
+          <p className="note">Every question is optional.</p>
         </>
       }
     >
