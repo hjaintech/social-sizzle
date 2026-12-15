@@ -137,6 +137,12 @@ export interface Place {
  */
 export interface Moment {
   kind: Kind | null
+  /**
+   * What the set is, in a few words, when none of the fixed kinds says it well
+   * ("Sightseeing", "Beach day"). '' or missing means the kind's own label.
+   * The kind still decides the questions.
+   */
+  label?: string
   /** user-given name, e.g. the event's name. Optional. */
   name: string
   places: Place[]

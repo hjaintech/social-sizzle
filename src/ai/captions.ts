@@ -74,6 +74,7 @@ export function factsOf(m: Moment) {
   const days = dayCount(m)
   return {
     kind: m.kind ?? '',
+    label: (m.label ?? '').trim(),
     name: m.name.trim(),
     places,
     area,
