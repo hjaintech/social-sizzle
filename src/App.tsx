@@ -4,6 +4,7 @@ import { aiErrorText, guessKindWithAI, saveKey, savedKey } from './ai/kindGuess'
 import { curate } from './lib/curate'
 import { detectMoment, momentTitle } from './lib/moment'
 import { buildPlan, framesOf } from './lib/story'
+import { suggestTrack, type MusicChoice } from './lib/music'
 import Dump from './screens/Dump'
 import Picks from './screens/Picks'
 import Details from './screens/Details'
@@ -30,6 +31,10 @@ export interface Edit {
   hero: string
   heroes: string[]
   square: boolean
+  /** reel: stack two wide photos in one split shot */
+  pairWide: boolean
+  /** reel: what plays under it */
+  music: MusicChoice
 }
 
 /**
@@ -122,7 +127,7 @@ export default function App() {
   function toChoose() {
     if (!curation || !moment) return
     const plan = buildPlan(photos, curation, moment)
-    setEdit({ chapters: plan.chapters, slides: plan.slides, hero: plan.heroes[0], heroes: plan.heroes, square: false })
+    setEdit({ chapters: plan.chapters, slides: plan.slides, hero: plan.heroes[0], heroes: plan.heroes, square: false, pairWide: edit?.pairWide ?? true, music: edit?.music ?? { kind: 'track', id: suggestTrack(moment.kind) } })
     setStep('choose')
   }
 

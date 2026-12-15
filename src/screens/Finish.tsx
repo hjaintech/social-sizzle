@@ -4,7 +4,9 @@ import { hashtags, storyWords, usedDetails, writeCaption } from '../lib/caption'
 import { loadImage, recordReel, reelMime, renderStill, shareOrDownload, toJpeg } from '../lib/render'
 import { frame, postShape } from '../lib/frame'
 import { drawCollage, layoutCollage } from '../lib/collage'
-import { clock, reelMs } from '../lib/story'
+import { clock } from '../lib/story'
+import { reelShots, shotFramings, timeline } from '../lib/reel'
+import { musicLabel, reelAudio } from '../lib/music'
 import { CollageView, Cta, Framed, Seg, Shell } from '../ui'
 import type { Edit } from '../App'
 
@@ -25,6 +27,9 @@ export default function Finish(props: {
 }) {
   const { format, edit, moment, byId } = props
   const shots = edit.chapters.flatMap((c) => c.photoIds)
+  const reel = useMemo(() => reelShots(edit.chapters, byId, edit.pairWide), [edit.chapters, edit.pairWide, byId])
+  const tl = useMemo(() => timeline(reel), [reel])
+  const withMusic = edit.music.kind !== 'none'
   const generated = writeCaption(moment, moment.voice)
   const [caption, setCaption] = useState(generated)
   const [copied, setCopied] = useState(false)
@@ -51,7 +56,16 @@ export default function Finish(props: {
     try {
       let files: Array<{ blob: Blob; name: string }> = []
       if (format === 'reel') {
-        const out = await recordReel(shots.map(url), shots.map(tall), props.title, setBusy)
+        const out = await recordReel(
+          reel.map((s) => {
+            const framings = shotFramings(s, byId)
+            return s.map((id, j) => ({ url: url(id), framing: framings[j] }))
+          }),
+          tl,
+          props.title,
+          reelAudio(edit.music, tl.total),
+          setBusy,
+        )
         files = [{ blob: out.blob, name: `reel.${out.ext}` }]
       } else if (format === 'story') {
         for (let i = 0; i < props.frames.length; i++) {
@@ -97,7 +111,7 @@ export default function Finish(props: {
 
   const cover = byId.get(format === 'post' ? edit.hero : format === 'carousel' ? edit.slides[0] : format === 'story' ? props.frames[0]?.photoId : shots[0])
   const meta: Record<Format, { heading: string; title: string; desc: string; save: string; w: number; h: number }> = {
-    reel: { heading: 'Ready to', title: `Reel · ${clock(reelMs(shots.length))}`, desc: `${shots.length} shots in ${edit.chapters.length} chapters`, save: 'Save reel', w: 96, h: 170 },
+    reel: { heading: 'Ready to', title: `Reel · ${clock(tl.total)}`, desc: `${reel.length} shots in ${edit.chapters.length} chapters, ${withMusic ? `with ${musicLabel(edit.music)}` : 'no music'}`, save: 'Save reel', w: 96, h: 170 },
     story: { heading: 'Story,', title: `Story · ${props.frames.length} frames`, desc: '5 s each, stickers on', save: `Save ${props.frames.length} frames`, w: 96, h: 170 },
     carousel: { heading: 'Carousel,', title: `Seamless carousel · ${collage.slides} slides`, desc: `One collage across the slides, ${edit.square ? '1:1' : '4:5'}, cover carries the title`, save: `Save ${collage.slides} slides`, w: 96, h: edit.square ? 96 : 120 },
     post: { heading: 'Post,', title: `Photo post · ${shape.label}`, desc: 'Your hero shot, in its own shape', save: 'Save photo', w: shape.aspect > 1 ? 120 : 96, h: Math.round((shape.aspect > 1 ? 120 : 96) / shape.aspect) },
@@ -152,11 +166,11 @@ export default function Finish(props: {
             <div className="small">{m.desc}</div>
           </div>
           {format !== 'story' && (
-            <button className="btn butter" onClick={() => void save()} disabled={busy !== null || (format === 'reel' && !reelMime())}>
+            <button className="btn butter" onClick={() => void save()} disabled={busy !== null || (format === 'reel' && !reelMime(withMusic))}>
               {saveLabel}
             </button>
           )}
-          {format === 'reel' && <div className="small">{reelMime() ? `Records in real time: about ${Math.round(reelMs(shots.length) / 1000)} seconds.` : 'This browser cannot record video.'}</div>}
+          {format === 'reel' && <div className="small">{reelMime(withMusic) ? `Records in real time: about ${Math.round(tl.total / 1000)} seconds${withMusic ? ', sound included' : ''}.` : 'This browser cannot record video.'}</div>}
         </div>
       </section>
       {saved && <div className="tag" style={{ alignSelf: 'flex-start', background: 'var(--lime)' }}>{saved}</div>}
