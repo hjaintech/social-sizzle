@@ -91,6 +91,7 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
             <div className="row between" style={{ width: '100%', textAlign: 'left' }}>
               <div>
                 <div style={{ fontWeight: 800, fontSize: 17 }}>{addedLine(shown)}</div>
+                {!progress && <div className="small">{locationLine(shown)}</div>}
               </div>
               {!progress && (
                 <button className="link" onClick={() => props.onPhotos([])}>
@@ -174,6 +175,23 @@ function addedLine(items: Photo[]): string {
   const photos = items.length - clips
   const parts = [photos ? `${photos} photo${photos > 1 ? 's' : ''}` : '', clips ? `${clips} video${clips > 1 ? 's' : ''}` : ''].filter(Boolean)
   return `${parts.join(' and ')} added`
+}
+
+/** iPhones and iPads, including iPads that report themselves as a Mac */
+const IOS = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+
+/**
+ * Whether the photos carry a location, so it is plain before the details
+ * screen why a place was or was not found. The iPhone photo picker drops the
+ * location unless it is turned on under Options at the top of the picker.
+ */
+function locationLine(items: Photo[]): string {
+  const stills = items.filter((p) => !p.clip)
+  if (!stills.length) return ''
+  const located = stills.filter((p) => p.geo).length
+  if (located === stills.length) return stills.length > 1 ? 'Location found in every photo' : 'Location found'
+  if (located) return `Location found in ${located} of ${stills.length} photos`
+  return IOS ? 'No location in these photos. To include it, tap Clear and add them again: in the photo picker, tap Options at the top and turn on Location.' : 'No location in these photos'
 }
 
 /** The how-it-works guide, kept off the first screen and opened on request. */
