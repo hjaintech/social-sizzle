@@ -1,5 +1,6 @@
 import type { Timeline } from './reel'
 import type { Framing } from './frame'
+import { REEL_H, REEL_W, canEncodeMp4, encodeMp4 } from './mp4'
 
 const INK = '#17131c'
 const FONT = "'Bricolage Grotesque', system-ui, sans-serif"
@@ -253,10 +254,29 @@ export function reelMime(withAudio = false): { mime: string; ext: string } | nul
   return options.find((o) => MediaRecorder.isTypeSupported(o.mime)) ?? null
 }
 
+/** How this browser will make the reel: encoded fast to MP4, recorded live to MP4, or only to WebM. */
+export type ReelPlan = 'fast' | 'mp4' | 'webm' | null
+
+export async function reelPlan(withAudio: boolean): Promise<ReelPlan> {
+  if (await canEncodeMp4()) return 'fast'
+  const type = reelMime(withAudio)
+  return type ? (type.ext === 'mp4' ? 'mp4' : 'webm') : null
+}
+
+export interface ReelFile {
+  blob: Blob
+  ext: string
+  /** false for WebM, which Instagram does not take */
+  instagramReady: boolean
+}
+
 /**
- * Records the reel in real time from a canvas, with `audio` mixed in when given.
- * A 26 second reel takes 26 seconds. Safari only lets audio start from a
- * tap, so make `audioContext` with unlockAudio() before the first await.
+ * Makes the reel file, with `audio` under it when given. Where the browser can
+ * encode H.264 (Chrome, Edge, Safari, Firefox on desktop) the reel is encoded
+ * frame by frame to MP4, faster than real time. Elsewhere it is recorded live
+ * with MediaRecorder: a 26 second reel takes 26 seconds. Safari only lets that
+ * live audio start from a tap, so make `audioContext` with unlockAudio()
+ * before the first await.
  */
 export async function recordReel(
   shots: Array<Array<{ url: string; framing: Framing }>>,
@@ -265,13 +285,45 @@ export async function recordReel(
   audio: Promise<AudioBuffer | null>,
   onProgress: (p: number) => void,
   audioContext?: AudioContext | null,
-): Promise<{ blob: Blob; ext: string }> {
+): Promise<ReelFile> {
+  if (await canEncodeMp4()) {
+    try {
+      const [buffer, pieces] = await Promise.all([audio, loadPieces(shots)])
+      await document.fonts?.ready
+      const canvas = document.createElement('canvas')
+      canvas.width = REEL_W
+      canvas.height = REEL_H
+      const ctx = canvas.getContext('2d')!
+      const blob = await encodeMp4(canvas, tl.total, (t) => drawReel(ctx, pieces, tl, t, REEL_W, REEL_H, title), buffer, onProgress)
+      void audioContext?.close()
+      return { blob, ext: 'mp4', instagramReady: true }
+    } catch (e) {
+      // an encoder can still refuse at run time; record live instead
+      console.warn('MP4 encode failed, recording live instead', e)
+      onProgress(0)
+    }
+  }
+  return recordLive(shots, tl, title, audio, onProgress, audioContext)
+}
+
+function loadPieces(shots: Array<Array<{ url: string; framing: Framing }>>): Promise<ReelPiece[][]> {
+  return Promise.all(shots.map((s) => Promise.all(s.map(async (p) => ({ img: await loadImage(p.url), framing: p.framing })))))
+}
+
+async function recordLive(
+  shots: Array<Array<{ url: string; framing: Framing }>>,
+  tl: Timeline,
+  title: string,
+  audio: Promise<AudioBuffer | null>,
+  onProgress: (p: number) => void,
+  audioContext?: AudioContext | null,
+): Promise<ReelFile> {
   const ac = audioContext ?? (typeof AudioContext !== 'undefined' ? new AudioContext() : null)
   try {
     const buffer = await audio
     const type = reelMime(!!buffer)
     if (!type) throw new Error('This browser cannot record video.')
-    const pieces = await Promise.all(shots.map((s) => Promise.all(s.map(async (p) => ({ img: await loadImage(p.url), framing: p.framing })))))
+    const pieces = await loadPieces(shots)
     await document.fonts?.ready
     const canvas = document.createElement('canvas')
     canvas.width = 720
@@ -309,7 +361,7 @@ export async function recordReel(
     recorder.stop()
     await stopped
     source?.stop()
-    return { blob: new Blob(chunks, { type: type.mime.split(';')[0] }), ext: type.ext }
+    return { blob: new Blob(chunks, { type: type.mime.split(';')[0] }), ext: type.ext, instagramReady: type.ext === 'mp4' }
   } finally {
     void ac?.close()
   }
