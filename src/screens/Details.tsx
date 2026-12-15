@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Kind, Moment, Voice } from '../types'
 import type { AiField, AiGuessState, KindBy } from '../App'
 import { KIND_LABEL, KINDS, dayCount, questionsFor, whenSub, whenText, whereText } from '../lib/moment'
-import { Chip, Cta, Shell } from '../ui'
+import { AiWait, Chip, Cta, Shell } from '../ui'
 
 const stroke = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: '#17131c', strokeWidth: 2.5, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
 const Pencil = () => (
@@ -30,6 +30,8 @@ export default function Details(props: {
   kindBy: KindBy
   ai: AiGuessState
   aiFilled: Set<AiField>
+  /** answers the AI is still working on; each shows a wait instead of sitting blank */
+  aiWaiting: Set<AiField>
   aiOn: boolean
   onChange: (m: Moment) => void
   onPickKind: (k: Kind) => void
@@ -49,6 +51,9 @@ export default function Details(props: {
   const q = questionsFor(m)
   const otherHighlight = otherOpen || (!!m.highlight && !q.highlights.includes(m.highlight))
   const guessed = (f: AiField) => props.aiFilled.has(f)
+  const waiting = (f: AiField) => props.aiWaiting.has(f)
+  // no location in the photos and the AI is still reading them: say so rather than show an empty field
+  const placeWait = waiting('place') && !typedPlace.trim()
   const aiPlace = guessed('place') ? (m.places.find((p) => p.name)?.name ?? '') : ''
   // a venue the AI read off the photos lands in the place field, ready to edit
   useEffect(() => {
@@ -72,7 +77,7 @@ export default function Details(props: {
     kindBy === 'you'
       ? ''
       : ai.status === 'working'
-        ? 'First guess. Taking a closer look at your photos...'
+        ? ''
         : kindBy === 'ai'
           ? `Guessed from your photos${ai.reason ? `: ${ai.reason.charAt(0).toLowerCase()}${ai.reason.slice(1)}` : ''}. Not right? Tap to change.`
           : 'First guess, from when and where. Not right? Tap to change.'
@@ -110,10 +115,14 @@ export default function Details(props: {
           <span className="grow stack" style={{ gap: 0 }}>
             <b>{m.kind ? KIND_LABEL[m.kind] : 'What was this?'}</b>
             <span className="small">{whatSub}</span>
-            {guessNote && (
-              <span className="small" aria-live="polite">
-                {guessNote}
-              </span>
+            {kindBy !== 'you' && ai.status === 'working' ? (
+              <AiWait>First guess. Taking a closer look at your photos...</AiWait>
+            ) : (
+              guessNote && (
+                <span className="small" aria-live="polite">
+                  {guessNote}
+                </span>
+              )
             )}
           </span>
           <Pencil />
@@ -135,7 +144,7 @@ export default function Details(props: {
             )}
             {props.aiOn && (
               <button className="link" style={{ alignSelf: 'flex-start' }} onClick={props.onAskAI} disabled={ai.status === 'working'}>
-                {ai.status === 'working' ? 'Looking at your photos...' : 'Guess again from the photos'}
+                {ai.status === 'working' ? <AiWait>Looking at your photos...</AiWait> : 'Guess again from the photos'}
               </button>
             )}
           </div>
@@ -150,11 +159,15 @@ export default function Details(props: {
           </span>
           <span className="grow stack" style={{ gap: 0 }}>
             <b>{where.main || 'Where was this?'}</b>
+            {placeWait ? (
+              <AiWait>Looking for the place in your photos...</AiWait>
+            ) : (
             <span className="small">{where.main ? (guessed('place') ? 'Read from your photos. Tap to change.' : typedPlace.trim() ? 'Typed by you' : where.sub) : m.located ? 'These spots are not on my map yet' : 'No location in these photos'}</span>
+            )}
           </span>
           <Pencil />
         </button>
-        {editWhere && <input className="input" aria-label="Place" placeholder="City, venue or area" value={typedPlace} onChange={(e) => typePlace(e.target.value)} />}
+        {editWhere && !placeWait && <input className="input" aria-label="Place" placeholder="City, venue or area" value={typedPlace} onChange={(e) => typePlace(e.target.value)} />}
 
         <div className="field">
           <span className="icon" style={{ background: 'var(--butter)' }}>
@@ -174,7 +187,7 @@ export default function Details(props: {
 
       <div className="stack" role="group" aria-label={q.whoQ} style={{ gap: 6 }}>
         <b>
-          {q.whoQ} {guessed('who') && <span className="small">Guessed from your photos</span>}
+          {q.whoQ} {waiting('who') ? <AiWait>Guessing from your photos...</AiWait> : guessed('who') && <span className="small">Guessed from your photos</span>}
         </b>
         <div className="row wrap" style={{ gap: 6 }}>
           {q.who.map((w) => (
@@ -187,7 +200,7 @@ export default function Details(props: {
 
       <div className="stack" role="group" aria-label={q.highlightQ} style={{ gap: 6 }}>
         <b>
-          {q.highlightQ} {guessed('highlight') && <span className="small">Guessed from your photos</span>}
+          {q.highlightQ} {waiting('highlight') ? <AiWait>Guessing from your photos...</AiWait> : guessed('highlight') && <span className="small">Guessed from your photos</span>}
         </b>
         <div className="row wrap" style={{ gap: 6 }}>
           {q.highlights.map((h) => (

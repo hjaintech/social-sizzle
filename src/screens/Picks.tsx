@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { AsideReason, Curation, Photo } from '../types'
 import { asideCounts, similarKept, swapKeep, togglePhoto } from '../lib/curate'
-import { Cta, Framed, Shell, Thumb } from '../ui'
+import { AiWait, Cta, Framed, Shell, Thumb } from '../ui'
 
 const REASON: Record<AsideReason, string> = { lookalike: 'Similar photo kept', blurry: 'Blurry', dark: 'Too dark', eyes: 'Eyes closed', dropped: 'Removed by you' }
 
@@ -52,7 +52,11 @@ export default function Picks(props: {
         {counts.dropped > 0 && <li className="tag">{counts.dropped} removed by you</li>}
         {!asideList.length && <li className="tag">Nothing set aside</li>}
         {straightened.length > 0 && <li className="tag">{straightened.length} straightened</li>}
-        {props.checking && <li className="tag">Checking which way is up</li>}
+        {props.checking && (
+          <li className="tag">
+            <AiWait>Checking which way is up</AiWait>
+          </li>
+        )}
       </ul>
 
       {groups.map((g) => (

@@ -171,3 +171,11 @@ textarea.input { padding: 12px 14px; min-height: 132px; resize: vertical; line-h
 .aside figcaption { display: flex; gap: 8px; align-items: flex-start; line-height: 1.35; }
 .aside .vs { position: relative; flex: none; width: 32px; height: 32px; border: 2px solid var(--ink); border-radius: 7px; overflow: hidden; background: var(--ink); }
 .aside .vs img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* One look for every wait on AI: a small turning ring and a few words. */
+.ai-wait { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.ai-wait::before { content: ''; flex: none; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ai-spin 0.8s linear infinite; }
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+@keyframes ai-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .ai-wait::before { animation: ai-pulse 1.4s ease-in-out infinite; } }
+.ai-busy { opacity: 0.6; }

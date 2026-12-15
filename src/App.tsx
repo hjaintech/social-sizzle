@@ -338,6 +338,11 @@ export default function App() {
         ai={ai}
         aiOn={aiOn}
         aiFilled={aiFilled}
+        aiWaiting={
+          ai.status === 'working'
+            ? new Set<AiField>((['who', 'highlight', 'place'] as AiField[]).filter((f) => !touched.current.has(f) && (f !== 'place' || !detected.places.some((p) => p.name))))
+            : new Set<AiField>()
+        }
         onChange={changeMoment}
         onPickKind={(kind: Kind) => {
           settleKind('you')

@@ -218,3 +218,12 @@ export function CollageView(props: { collage: Collage; byId: Map<string, Photo>;
     />
   )
 }
+
+/** Shown wherever the app is waiting on AI, so nothing sits blank or stale without saying so. */
+export function AiWait(props: { children: ReactNode }) {
+  return (
+    <span className="ai-wait" role="status" aria-live="polite">
+      {props.children}
+    </span>
+  )
+}
