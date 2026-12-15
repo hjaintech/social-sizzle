@@ -22,7 +22,7 @@ print("""/**
  */
 import type { Kind } from '../types'
 
-export type Mood = 'bright' | 'warm' | 'chill' | 'playful' | 'groovy' | 'night' | 'dreamy' | 'epic' | 'india' | 'folk'
+export type Mood = 'bright' | 'warm' | 'chill' | 'playful' | 'groovy' | 'night' | 'dreamy' | 'epic' | 'india' | 'folk' | 'filmi' | 'classical'
 
 export interface LibraryTrack {
   id: string

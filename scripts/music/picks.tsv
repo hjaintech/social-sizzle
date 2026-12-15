@@ -37,9 +37,9 @@ Medium Electronic	Early Riser	trip,everyday	bright
 Miami Nights	Street Party	party	night
 Reggae & Ska	Beach Party	trip,party	warm,bright
 Spring Chicken	City Sunshine	trip,everyday	bright
-Spring Chicken	Breaking Bollywood	party,event	india,playful
+Spring Chicken	Breaking Bollywood	party,event,trip	india,playful,filmi
 Vadodara	Jalandhar	trip,event,meal	india,folk
-Vadodara	Himalayan Atmosphere	trip	india,dreamy
+Vadodara	Himalayan Atmosphere	trip	india,dreamy,classical
 Aspiring	Majestic Hills	trip	epic
 Aspiring	Americana	trip	epic,warm
 Wonders	Dreamlike	everyday,trip	dreamy
@@ -48,6 +48,6 @@ Exhilarate	Exhilarate	event	epic
 Take the Lead	Highlight Reel	event	epic
 Carpe Diem	Carpe Diem	everyday	playful
 Magic Scout_ A Calm Experience	Cottages	everyday	chill,dreamy
-Vadodara	Dhaka	trip,meal,everyday	india,folk,chill
-Vadodara	Vadodara	trip,everyday	india,dreamy
-Vadodara	Opium	meal,everyday,trip	india,chill
+Vadodara	Dhaka	trip,meal,everyday	india,chill,classical
+Vadodara	Vadodara	trip,everyday	india,dreamy,classical
+Vadodara	Opium	meal,everyday,trip	india,chill,classical

@@ -11,7 +11,7 @@
  */
 import type { Kind } from '../types'
 
-export type Mood = 'bright' | 'warm' | 'chill' | 'playful' | 'groovy' | 'night' | 'dreamy' | 'epic' | 'india' | 'folk'
+export type Mood = 'bright' | 'warm' | 'chill' | 'playful' | 'groovy' | 'night' | 'dreamy' | 'epic' | 'india' | 'folk' | 'filmi' | 'classical'
 
 export interface LibraryTrack {
   id: string
@@ -66,9 +66,9 @@ export const LIBRARY: LibraryTrack[] = [
   { id: 'street-party', title: "Street Party", album: "Miami Nights", kinds: ['party'], moods: ['night'], energy: 0.87, from: 0.0 },
   { id: 'beach-party', title: "Beach Party", album: "Reggae & Ska", kinds: ['trip', 'party'], moods: ['warm', 'bright'], energy: 0.72, from: 0.0 },
   { id: 'city-sunshine', title: "City Sunshine", album: "Spring Chicken", kinds: ['trip', 'everyday'], moods: ['bright'], energy: 0.48, from: 22.0 },
-  { id: 'breaking-bollywood', title: "Breaking Bollywood", album: "Spring Chicken", kinds: ['party', 'event'], moods: ['india', 'playful'], energy: 0.81, from: 27.0 },
+  { id: 'breaking-bollywood', title: "Breaking Bollywood", album: "Spring Chicken", kinds: ['party', 'event', 'trip'], moods: ['india', 'playful', 'filmi'], energy: 0.81, from: 27.0 },
   { id: 'jalandhar', title: "Jalandhar", album: "Vadodara", kinds: ['trip', 'event', 'meal'], moods: ['india', 'folk'], energy: 0.79, from: 0.0 },
-  { id: 'himalayan-atmosphere', title: "Himalayan Atmosphere", album: "Vadodara", kinds: ['trip'], moods: ['india', 'dreamy'], energy: 0.29, from: 0.0 },
+  { id: 'himalayan-atmosphere', title: "Himalayan Atmosphere", album: "Vadodara", kinds: ['trip'], moods: ['india', 'dreamy', 'classical'], energy: 0.29, from: 0.0 },
   { id: 'majestic-hills', title: "Majestic Hills", album: "Aspiring", kinds: ['trip'], moods: ['epic'], energy: 0.47, from: 2.0 },
   { id: 'americana', title: "Americana", album: "Aspiring", kinds: ['trip'], moods: ['epic', 'warm'], energy: 0.38, from: 2.0 },
   { id: 'dreamlike', title: "Dreamlike", album: "Wonders", kinds: ['everyday', 'trip'], moods: ['dreamy'], energy: 0.29, from: 2.0 },
@@ -77,9 +77,9 @@ export const LIBRARY: LibraryTrack[] = [
   { id: 'highlight-reel', title: "Highlight Reel", album: "Take the Lead", kinds: ['event'], moods: ['epic'], energy: 0.38, from: 0.0 },
   { id: 'carpe-diem', title: "Carpe Diem", album: "Carpe Diem", kinds: ['everyday'], moods: ['playful'], energy: 0.57, from: 9.5 },
   { id: 'cottages', title: "Cottages", album: "Magic Scout: A Calm Experience", kinds: ['everyday'], moods: ['chill', 'dreamy'], energy: 0.12, from: 0.0 },
-  { id: 'dhaka', title: "Dhaka", album: "Vadodara", kinds: ['trip', 'meal', 'everyday'], moods: ['india', 'folk', 'chill'], energy: 0.28, from: 11.0 },
-  { id: 'vadodara', title: "Vadodara", album: "Vadodara", kinds: ['trip', 'everyday'], moods: ['india', 'dreamy'], energy: 0.86, from: 2.0 },
-  { id: 'opium', title: "Opium", album: "Vadodara", kinds: ['meal', 'everyday', 'trip'], moods: ['india', 'chill'], energy: 0.47, from: 1.5 },
+  { id: 'dhaka', title: "Dhaka", album: "Vadodara", kinds: ['trip', 'meal', 'everyday'], moods: ['india', 'chill', 'classical'], energy: 0.28, from: 11.0 },
+  { id: 'vadodara', title: "Vadodara", album: "Vadodara", kinds: ['trip', 'everyday'], moods: ['india', 'dreamy', 'classical'], energy: 0.86, from: 2.0 },
+  { id: 'opium', title: "Opium", album: "Vadodara", kinds: ['meal', 'everyday', 'trip'], moods: ['india', 'chill', 'classical'], energy: 0.47, from: 1.5 },
 ]
 
 export const libraryUrl = (t: LibraryTrack) => `${import.meta.env.BASE_URL}music/${t.id}.mp3`

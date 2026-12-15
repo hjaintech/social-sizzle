@@ -15,7 +15,7 @@ const BEAT = 60 / BPM
 const BAR = BEAT * 4
 const SR = 44100
 
-export type TrackId = 'sunny' | 'mellow' | 'drive' | 'glow' | 'mela'
+export type TrackId = 'sunny' | 'mellow' | 'drive' | 'glow' | 'mela' | 'dhol'
 export interface Track {
   id: TrackId
   name: string
@@ -29,6 +29,7 @@ export const TRACKS: Track[] = [
   { id: 'drive', name: 'Drive', line: 'Pulsing, after dark' },
   { id: 'glow', name: 'Glow', line: 'Soft and calm, no drums' },
   { id: 'mela', name: 'Mela', line: 'Folk drums, drone and a raga tune' },
+  { id: 'dhol', name: 'Dhol Night', line: 'Filmi dance beat with dhol' },
 ]
 
 /** What the reel plays: nothing, a built-in track, or a file the user picked. */
@@ -329,7 +330,59 @@ function mela(k: Kit, bars: number) {
   }
 }
 
-const SCORES: Record<TrackId, (k: Kit, bars: number) => void> = { sunny, mellow, drive, glow, mela }
+/** The dhol's two sides: the deep dagga and the sharp tilli. */
+const dagga = (k: Kit, t: number, gain = 0.75) => {
+  drum(k, t, 120, 52, 0.38, gain)
+  noiseHit(k, t, 'lowpass', 400, 0.08, gain * 0.4)
+}
+const tilli = (k: Kit, t: number, gain = 0.2) => {
+  drum(k, t, 880, 760, 0.06, gain * 0.6)
+  noiseHit(k, t, 'bandpass', 2600, 0.05, gain)
+}
+
+/**
+ * A glitzy filmi dance track: a four-on-the-floor kick under a bhangra dhol
+ * pattern, claps, a pumping synth bass, chord stabs, and a tumbi-style hook in
+ * C harmonic minor. Composed here, so no licence.
+ */
+function dhol(k: Kit, bars: number) {
+  // Cm  Ab  Bb  G
+  const prog: Prog = [[60, 63, 67], [56, 60, 63], [58, 62, 65], [55, 59, 62]]
+  const bass: Voice = { type: 'sawtooth', gain: 0.11, attack: 0.004, release: 0.06, cutoff: 520, cutoffFrom: 1500, detune: 6 }
+  const stab: Voice = { type: 'sawtooth', gain: 0.03, attack: 0.005, release: 0.2, cutoff: 2800, send: 0.4, detune: 10 }
+  const tumbi: Voice = { type: 'square', gain: 0.045, attack: 0.003, release: 0.12, cutoff: 3200, cutoffFrom: 7000, send: 0.25, bend: -1 }
+  // eighth notes, 0 rests; two bars of call, two of answer
+  const hook = [
+    [67, 67, 68, 67, 65, 63, 62, 63],
+    [65, 65, 67, 65, 63, 62, 60, 62],
+    [67, 68, 71, 72, 71, 68, 67, 65],
+    [67, 0, 0, 63, 62, 0, 60, 0],
+  ]
+  // bhangra chaal on sixteenths: dagga on the dotted pulse, tilli between
+  const daggaAt = [0, 3, 8, 11]
+  const tilliAt = [2, 6, 10, 12, 14, 15]
+  for (let b = 0; b < bars; b++) {
+    const t0 = b * BAR
+    const ch = prog[b % prog.length]
+    const s16 = BEAT / 4
+    for (let i = 0; i < 4; i++) kick(k, t0 + i * BEAT, 0.75)
+    clap(k, t0 + BEAT, 0.3)
+    clap(k, t0 + 3 * BEAT, 0.3)
+    daggaAt.forEach((i) => dagga(k, t0 + i * s16))
+    tilliAt.forEach((i) => tilli(k, t0 + i * s16, i % 2 ? 0.13 : 0.2))
+    for (let i = 0; i < 8; i++) {
+      // the bass sits on the off-beats, ducking under the kick
+      if (i % 2) tone(k, ch[0] - 24, t0 + i * (BEAT / 2), BEAT / 2 - 0.05, bass)
+      hat(k, t0 + i * (BEAT / 2) + BEAT / 4, 0.06)
+    }
+    ch.forEach((n) => tone(k, n, t0 + 1.5 * BEAT, 0.12, stab))
+    ch.forEach((n) => tone(k, n, t0 + 3.5 * BEAT, 0.12, stab))
+    // the hook joins after one bar of beat
+    if (b >= 1) hook[(b - 1) % hook.length].forEach((n, i) => n && tone(k, n + 12, t0 + i * (BEAT / 2), BEAT / 2 - 0.08, tumbi))
+  }
+}
+
+const SCORES: Record<TrackId, (k: Kit, bars: number) => void> = { sunny, mellow, drive, glow, mela, dhol }
 
 /** A fade in and out shaped for the reel, so it ends with the last shot. */
 function fades(g: GainNode, seconds: number, fadeIn: number) {
@@ -357,7 +410,7 @@ export function renderTrack(id: TrackId, ms: number): Promise<AudioBuffer> {
     comp.threshold.value = -14
     comp.ratio.value = 3
     const trim = ctx.createGain()
-    trim.gain.value = id === 'glow' ? 1.6 : id === 'mela' ? 1.25 : 0.85
+    trim.gain.value = id === 'glow' ? 1.6 : id === 'mela' ? 1.25 : id === 'dhol' ? 0.7 : 0.85
     master.connect(comp).connect(trim).connect(ctx.destination)
     SCORES[id](makeKit(ctx, master), Math.ceil(seconds / BAR) + 1)
     hit = ctx.startRendering()

@@ -26,6 +26,7 @@ const COMPOSED: Record<TrackId, { kinds: Kind[]; moods: Mood[]; energy: number }
   drive: { kinds: ['party', 'event'], moods: ['night', 'groovy'], energy: 0.8 },
   glow: { kinds: ['everyday'], moods: ['dreamy', 'chill'], energy: 0.15 },
   mela: { kinds: ['trip', 'event', 'meal', 'party'], moods: ['india', 'folk', 'playful'], energy: 0.62 },
+  dhol: { kinds: ['party', 'event', 'trip'], moods: ['india', 'filmi', 'groovy'], energy: 0.88 },
 }
 
 const MOOD_WORDS: Record<Mood, string> = {
@@ -39,6 +40,8 @@ const MOOD_WORDS: Record<Mood, string> = {
   epic: 'Big and sweeping',
   india: 'Indian sounds',
   folk: 'Folk, rustic',
+  filmi: 'Bollywood-style',
+  classical: 'Classical',
 }
 
 const pace = (e: number) => (e < 0.3 ? 'calm' : e < 0.65 ? 'easy pace' : 'lively')
@@ -109,6 +112,7 @@ export function rankMusic(moment: Moment, photos: Photo[], count = 10, vibe?: Vi
   if (dark) target += 0.08
   if (photos.length > 20) target += 0.05
   if (vibe) target = 0.5 * target + 0.5 * vibe.energy
+  const upbeat = target >= 0.6 || !!vibe?.moods.some((m) => m === 'night' || m === 'groovy' || m === 'epic')
 
   const scored = candidates().map((c) => {
     let s = 0
@@ -122,6 +126,10 @@ export function rankMusic(moment: Moment, photos: Photo[], count = 10, vibe?: Vi
     // the sound of the place matters more than anything else when the photos plainly show it
     if (c.moods.includes('india')) s += indian ? (vibe ? 3.5 : 1.5) : inIndia ? 0.4 : -0.6
     if (c.moods.includes('folk')) s += folk ? 1.5 : -0.2
+    // Indian-sounding, not classical: slow raga pieces sit lower unless the set is very calm
+    if (c.moods.includes('classical')) s -= target < 0.3 ? 0.3 : 1.3
+    // upbeat, glitzy sets with an Indian touch get the Bollywood-style tracks
+    if (c.moods.includes('filmi')) s += (indian || inIndia) && upbeat ? 2 : inIndia ? -0.3 : -0.6
     if (vibe) for (const m of vibe.moods) if (m !== 'folk' && c.moods.includes(m)) s += 0.6
     // the composed tracks are a fallback, not the headline
     if (!c.credit) s -= 1
