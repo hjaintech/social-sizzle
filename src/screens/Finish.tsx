@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Format, Moment, Photo, Voice } from '../types'
+import type { Format, Moment, Photo } from '../types'
 import { hashtags, storyWords, usedDetails, writeCaption } from '../lib/caption'
 import { download, loadImage, recordReel, recordStoryClip, reelPlan, renderStill, toJpeg, unlockAudio, type ReelPlan } from '../lib/render'
 import { frame } from '../lib/frame'
@@ -8,7 +8,7 @@ import { clock } from '../lib/story'
 import { reelShots, shotLayout, timeline } from '../lib/reel'
 import { musicCredit, musicLabel, sliceAudio } from '../lib/music'
 import { audioFor } from '../musicFiles'
-import { AiWait, CollageView, Cta, Framed, Seg, Shell } from '../ui'
+import { AiWait, CollageView, Cta, Framed, Shell } from '../ui'
 import type { Edit } from '../App'
 import { writeWordsWithAI, type AiWords } from '../ai/captions'
 import { aiErrorText } from '../ai/client'
@@ -31,7 +31,6 @@ export default function Finish(props: {
   aiOn: boolean
   /** story stickers are still being written from the photos */
   naming?: boolean
-  onVoice: (v: Voice) => void
   onBack: () => void
   onRestart: () => void
   onHome: () => void
@@ -449,7 +448,6 @@ export default function Finish(props: {
         </section>
       ) : (
         <section className="card">
-          <Seg label="Caption voice" value={moment.voice} options={[['warm', 'Warm'], ['short', 'Short'], ['guide', 'Guide']]} onChange={props.onVoice} />
           <textarea className={`input${aiState.working && !words ? ' ai-busy' : ''}`} aria-label="Caption" aria-busy={aiState.working} value={caption} onChange={(e) => setCaption(e.target.value)} />
           <AiWrite {...aiProps} what={format === 'reel' ? 'caption and shot lines' : 'caption'} />
           {format === 'reel' && reelLines.some(Boolean) && (

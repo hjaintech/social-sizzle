@@ -29,7 +29,7 @@ export function detectMoment(kept: Photo[]): Moment {
   const end = sorted[sorted.length - 1]?.takenAt ?? start
   const places = findPlaces(sorted)
   const kind = guessKind(sorted, places.filter((p) => p.name).length)
-  return { kind, name: '', places, located: sorted.filter((p) => p.geo).length, start, end, who: '', highlight: '', voice: 'warm' }
+  return { kind, name: '', places, located: sorted.filter((p) => p.geo).length, start, end, who: '', highlight: '', voice: 'short' }
 }
 
 /**
