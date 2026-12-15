@@ -6,6 +6,7 @@ import { details } from './details'
 import { places } from './places'
 import { upright } from './upright'
 import { BadRequest, type AiRoute, type AnthropicClient } from './types'
+import { currentRoute, metered, usageSummary } from './usage'
 
 /**
  * App-wide AI, served by the same server that serves the app. The Anthropic
@@ -62,6 +63,7 @@ function middleware(getKey: () => string, getWorkspace: () => string): Connect.N
   return async (req, res, next) => {
     const path = (req.url ?? '').split('?')[0].replace(/^\/+|\/+$/g, '')
     const key = getKey()
+    if (req.method === 'GET' && path === 'usage') return send(res, 200, usageSummary())
     if (req.method === 'GET' && path === 'status') return send(res, 200, { enabled: !!key, features: Object.keys(ROUTES) })
     const route = ROUTES[path]
     if (!route) return next()
@@ -82,10 +84,11 @@ function middleware(getKey: () => string, getWorkspace: () => string): Connect.N
         // loaded on first use, so the app still starts if the SDK is missing
         const { default: Anthropic } = await import('@anthropic-ai/sdk')
         // a key not scoped to one workspace must name the workspace on every request
-        client = new Anthropic({ apiKey: key, defaultHeaders: workspace ? { 'anthropic-workspace-id': workspace } : undefined })
+        client = metered(new Anthropic({ apiKey: key, defaultHeaders: workspace ? { 'anthropic-workspace-id': workspace } : undefined }))
         clientKey = key + workspace
       }
-      send(res, 200, await route(client, body))
+      const c = client
+      send(res, 200, await currentRoute.run(path, () => route(c, body)))
     } catch (e) {
       if (e instanceof BadRequest || e instanceof SyntaxError) return send(res, 400, { error: e.message })
       const err = e as { status?: number; name?: string; message?: string; error?: { error?: { type?: string; message?: string } } }
