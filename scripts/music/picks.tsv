@@ -7,7 +7,7 @@ Happyrock	Happy Bee	event,everyday	bright,playful
 Reunited	Summer Day	trip,everyday	bright,warm
 Reunited	Easy Lemon	everyday,meal	warm,chill
 Reunited	Bicycle	everyday,trip	playful
-Reunited	Porch Swing Days	meal,everyday	warm,chill
+Reunited	Porch Swing Days	meal,everyday	warm,chill,folk
 Maccary Bay	Upbeat Forever	party,event	bright
 Maccary Bay	Casa Bossa Nova	meal	chill,warm
 Maccary Bay	Cuban Sandwich	meal,party	groovy,warm
@@ -38,7 +38,7 @@ Miami Nights	Street Party	party	night
 Reggae & Ska	Beach Party	trip,party	warm,bright
 Spring Chicken	City Sunshine	trip,everyday	bright
 Spring Chicken	Breaking Bollywood	party,event	india,playful
-Vadodara	Jalandhar	trip,event	india
+Vadodara	Jalandhar	trip,event,meal	india,folk
 Vadodara	Himalayan Atmosphere	trip	india,dreamy
 Aspiring	Majestic Hills	trip	epic
 Aspiring	Americana	trip	epic,warm
@@ -48,3 +48,6 @@ Exhilarate	Exhilarate	event	epic
 Take the Lead	Highlight Reel	event	epic
 Carpe Diem	Carpe Diem	everyday	playful
 Magic Scout_ A Calm Experience	Cottages	everyday	chill,dreamy
+Vadodara	Dhaka	trip,meal,everyday	india,folk,chill
+Vadodara	Vadodara	trip,everyday	india,dreamy
+Vadodara	Opium	meal,everyday,trip	india,chill

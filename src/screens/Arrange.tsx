@@ -6,7 +6,7 @@ import { layoutCollage, layoutPost, postPicks } from '../lib/collage'
 import { clock } from '../lib/story'
 import { groupKey, reelShots, shotLayout, timeline } from '../lib/reel'
 import { musicKey, type MusicChoice } from '../lib/music'
-import { rankMusic, type MusicOption } from '../lib/musicPick'
+import { rankMusic, type MusicOption, type Vibe } from '../lib/musicPick'
 import { audioFor } from '../musicFiles'
 import { AiWait, ClipMark, CollageView, Cta, Framed, Seg, Shell, Thumb } from '../ui'
 import type { Edit } from '../App'
@@ -26,6 +26,8 @@ export default function Arrange(props: {
   byId: Map<string, Photo>
   heroes: string[]
   moment: Moment
+  /** how the AI read the photos, for the music; null without AI */
+  vibe: Vibe | null
   onEdit: (e: Edit) => void
   onNext: () => void
   onBack: () => void
@@ -39,14 +41,14 @@ export default function Arrange(props: {
   const collages = useMemo(() => [...reel.filter((s) => s.length > 1), ...edit.apart.map((k) => k.split('+')).filter((ids) => ids.every((id) => byId.has(id)))], [reel, edit.apart, byId])
   const storyMs = props.frames.length * STORY_FRAME_MS
   const mediaMs = format === 'reel' ? tl.total : storyMs
-  const options = useMemo(() => rankMusic(props.moment, shots.map((id) => byId.get(id)!).filter(Boolean)), [props.moment, shots.join('|'), byId])
+  const options = useMemo(() => rankMusic(props.moment, shots.map((id) => byId.get(id)!).filter(Boolean), 10, props.vibe), [props.moment, shots.join('|'), byId, props.vibe])
   const [sound, setSound] = useState(false)
   // start preparing the music now, so the preview and the export do not wait for it
   useEffect(() => {
     if (format === 'reel' || format === 'story') void audioFor(edit.music, mediaMs).catch(() => null)
   }, [format, edit.music, mediaMs])
   const pickMusic = (music: MusicChoice) => {
-    props.onEdit({ ...edit, music })
+    props.onEdit({ ...edit, music, musicPicked: true })
     setSound(music.kind !== 'none')
   }
   const picker = <MusicPicker value={edit.music} options={options} onPick={pickMusic} playing={sound} />
