@@ -25,7 +25,12 @@ Hard rules:
 - No emoji, no hashtags, no quotation marks.
 - Do not describe people's bodies or looks, and never say who they are or how they relate (no partner, friends, family, team).
 - Write as the person posting. Never talk about the photos, the details or this request (no "in these photos", no remarks that something does not match). If a detail does not fit the photos, leave it out.
-Return exactly one entry per part, in order.`
+Return exactly one entry per part, in order.
+
+Also read the whole set once, to choose its music (this is never shown):
+- indian: true only if the photos plainly show an Indian setting, such as Indian food, dress, decor, buildings, crafts or festivities.
+- moods: one to three of bright, warm, chill, playful, groovy, night, dreamy, epic, folk. Use folk for rustic, village, handmade or traditional scenes.
+- energy: how lively the scenes are, from 0 (still, calm) to 1 (wild party).`
 
 interface Body {
   chapters: string[][]
@@ -66,8 +71,18 @@ export const chapters: AiRoute = async (client, raw) => {
                 additionalProperties: false,
               },
             },
+            music: {
+              type: 'object',
+              properties: {
+                indian: { type: 'boolean' },
+                moods: { type: 'array', items: { type: 'string', enum: ['bright', 'warm', 'chill', 'playful', 'groovy', 'night', 'dreamy', 'epic', 'folk'] } },
+                energy: { type: 'number' },
+              },
+              required: ['indian', 'moods', 'energy'],
+              additionalProperties: false,
+            },
           },
-          required: ['chapters'],
+          required: ['chapters', 'music'],
           additionalProperties: false,
         },
       },

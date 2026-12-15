@@ -11,7 +11,7 @@ import { loadPlaceNames } from './lib/places'
 import { buildPlan, framePhotoOf, framesOf } from './lib/story'
 import { nameChaptersWithAI } from './ai/chapters'
 import { type MusicChoice } from './lib/music'
-import { rankMusic } from './lib/musicPick'
+import { rankMusic, type Vibe } from './lib/musicPick'
 import Dump from './screens/Dump'
 import Picks from './screens/Picks'
 import Details from './screens/Details'
@@ -47,6 +47,8 @@ export interface Edit {
   apart: string[]
   /** reel: what plays under it */
   music: MusicChoice
+  /** the user chose the music; until then the app keeps picking the best fit */
+  musicPicked?: boolean
 }
 
 /**
@@ -136,6 +138,7 @@ export default function App() {
   }
 
   function resetAnswers() {
+    setVibe(null)
     touched.current = new Set()
     setAiFilled(new Set())
     settleKind('photos')
@@ -320,6 +323,9 @@ export default function App() {
 
   /** chapters being named from their photos; Arrange says so while it runs */
   const [naming, setNaming] = useState(false)
+  /** how the AI read the set's photos, for its music; null until then or without AI */
+  const [vibe, setVibe] = useState<Vibe | null>(null)
+  const keptPhotos = () => (curation?.keptIds ?? []).map((id) => byId.get(id)).filter((p): p is Photo => !!p)
   const nameRun = useRef<AbortController | null>(null)
   /**
    * With AI on, each chapter gets a title and a sticker written from its own
@@ -333,13 +339,17 @@ export default function App() {
     nameRun.current = run
     setNaming(true)
     nameChaptersWithAI(chapters, (c) => framePhotoOf(c, score), byId, m, run.signal).then(
-      (named) => {
+      ({ chapters: named, vibe: read }) => {
         if (run.signal.aborted) return
         setNaming(false)
+        setVibe(read)
         const byChapter = new Map(named.map((c) => [c.id, c]))
+        // the music follows what the photos show, unless the user already chose
+        const music = read && rankMusic(m, keptPhotos(), 1, read)[0]?.choice
         setEdit((e) =>
           e && {
             ...e,
+            music: music && !e.musicPicked ? music : e.music,
             chapters: e.chapters.map((c) => {
               const n = byChapter.get(c.id)
               return n && n.photoIds.join() === c.photoIds.join() ? { ...c, title: n.title, tag: n.tag } : c
@@ -359,7 +369,8 @@ export default function App() {
     if (!curation || !moment) return
     const plan = buildPlan(photos, curation, moment)
     nameChapters(plan.chapters, curation.score, moment)
-    setEdit({ chapters: plan.chapters, slides: plan.slides, hero: plan.heroes[0], heroes: plan.heroes, square: false, apart: edit?.apart ?? [], music: edit?.music ?? rankMusic(moment, curation.keptIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p), 1)[0]?.choice ?? { kind: 'none' } })
+    const music = edit?.musicPicked ? edit.music : (rankMusic(moment, keptPhotos(), 1, vibe)[0]?.choice ?? { kind: 'none' })
+    setEdit({ chapters: plan.chapters, slides: plan.slides, hero: plan.heroes[0], heroes: plan.heroes, square: false, apart: edit?.apart ?? [], music, musicPicked: edit?.musicPicked })
     setStep('choose')
   }
 
@@ -438,7 +449,7 @@ export default function App() {
     )
   }
   if (step === 'arrange') {
-    return <Arrange format={format} edit={edit} title={title} frames={frames} naming={naming} byId={byId} heroes={edit.heroes} moment={moment} onEdit={setEdit} onNext={() => setStep('finish')} onBack={back} onHome={home} />
+    return <Arrange format={format} edit={edit} title={title} frames={frames} naming={naming} byId={byId} heroes={edit.heroes} moment={moment} vibe={vibe} onEdit={setEdit} onNext={() => setStep('finish')} onBack={back} onHome={home} />
   }
   return (
     <Finish

@@ -15,7 +15,7 @@ const BEAT = 60 / BPM
 const BAR = BEAT * 4
 const SR = 44100
 
-export type TrackId = 'sunny' | 'mellow' | 'drive' | 'glow'
+export type TrackId = 'sunny' | 'mellow' | 'drive' | 'glow' | 'mela'
 export interface Track {
   id: TrackId
   name: string
@@ -28,6 +28,7 @@ export const TRACKS: Track[] = [
   { id: 'mellow', name: 'Mellow', line: 'Laid-back keys' },
   { id: 'drive', name: 'Drive', line: 'Pulsing, after dark' },
   { id: 'glow', name: 'Glow', line: 'Soft and calm, no drums' },
+  { id: 'mela', name: 'Mela', line: 'Folk drums, drone and a raga tune' },
 ]
 
 /** What the reel plays: nothing, a built-in track, or a file the user picked. */
@@ -101,6 +102,8 @@ interface Voice {
   cutoffFrom?: number
   detune?: number
   send?: number
+  /** slide into the note from this many semitones away, as a sung or bowed note does */
+  bend?: number
 }
 
 function tone(k: Kit, note: number, t: number, dur: number, v: Voice) {
@@ -124,7 +127,10 @@ function tone(k: Kit, note: number, t: number, dur: number, v: Voice) {
   for (const det of v.detune ? [-v.detune, v.detune] : [0]) {
     const o = ctx.createOscillator()
     o.type = v.type
-    o.frequency.value = midi(note)
+    if (v.bend) {
+      o.frequency.setValueAtTime(midi(note + v.bend), t)
+      o.frequency.exponentialRampToValueAtTime(midi(note), t + Math.min(0.12, dur * 0.6))
+    } else o.frequency.value = midi(note)
     o.detune.value = det
     o.connect(head)
     o.start(t)
@@ -257,7 +263,73 @@ function glow(k: Kit, bars: number) {
   }
 }
 
-const SCORES: Record<TrackId, (k: Kit, bars: number) => void> = { sunny, mellow, drive, glow }
+/** A pitched hand-drum stroke: the dholak's bass head (low) or its treble head (high). */
+function drum(k: Kit, t: number, from: number, to: number, len: number, gain: number) {
+  const { ctx } = k
+  const o = ctx.createOscillator()
+  const g = ctx.createGain()
+  o.frequency.setValueAtTime(from, t)
+  o.frequency.exponentialRampToValueAtTime(to, t + len * 0.6)
+  g.gain.setValueAtTime(gain, t)
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len)
+  o.connect(g).connect(k.out)
+  o.start(t)
+  o.stop(t + len + 0.02)
+}
+
+const dha = (k: Kit, t: number, gain = 0.7) => drum(k, t, 150, 72, 0.32, gain)
+const na = (k: Kit, t: number, gain = 0.22) => {
+  drum(k, t, 640, 560, 0.1, gain)
+  noiseHit(k, t, 'bandpass', 3200, 0.035, gain * 0.5)
+}
+/** small hand cymbals, ringing on the beat */
+const manjira = (k: Kit, t: number, gain = 0.025) => {
+  tone(k, 100, t, 0.02, { type: 'sine', gain, attack: 0.002, release: 0.35, send: 0.4 })
+  tone(k, 105.5, t, 0.02, { type: 'sine', gain: gain * 0.7, attack: 0.002, release: 0.3 })
+}
+
+/**
+ * A village-fair folk groove: a drone on Sa and Pa, the dholak in an
+ * eight-beat keherwa, manjira on the beat, and a sliding tune in raag Kafi
+ * (C D Eb F G A Bb). Composed here, so no licence.
+ */
+function mela(k: Kit, bars: number) {
+  const drone: Voice = { type: 'sawtooth', gain: 0.03, attack: 0.4, release: 1, cutoff: 650, detune: 5, send: 0.5 }
+  const lead: Voice = { type: 'sawtooth', gain: 0.055, attack: 0.015, release: 0.22, cutoff: 1900, cutoffFrom: 3800, send: 0.35, bend: -1 }
+  // [note, beats]; four bars of tune, then the same an octave up
+  const tune: Array<[number, number]> = [
+    [67, 1], [69, 0.5], [70, 0.5], [69, 1], [67, 1],
+    [65, 0.5], [67, 0.5], [63, 1], [62, 1], [60, 1],
+    [60, 0.5], [62, 0.5], [63, 0.5], [65, 0.5], [67, 1], [70, 0.5], [69, 0.5],
+    [67, 2], [65, 0.5], [63, 0.5], [62, 1],
+  ]
+  // dha ge na ti | na ka dhi na, as low or high strokes on eighth notes
+  const keherwa: Array<'low' | 'soft' | 'high' | 'both'> = ['low', 'soft', 'high', 'high', 'high', 'high', 'both', 'high']
+  for (let b = 0; b < bars; b += 2) tone(k, 36, b * BAR, 2 * BAR - 0.4, drone), tone(k, 43, b * BAR, 2 * BAR - 0.4, drone), tone(k, 48, b * BAR + 0.05, 2 * BAR - 0.4, drone)
+  for (let b = 0; b < bars; b++) {
+    const t0 = b * BAR
+    keherwa.forEach((s, i) => {
+      const t = t0 + i * (BEAT / 2)
+      if (s === 'low' || s === 'both') dha(k, t)
+      if (s === 'soft') dha(k, t, 0.3)
+      if (s === 'high' || s === 'both') na(k, t, i % 2 ? 0.16 : 0.24)
+    })
+    for (let i = 0; i < 4; i++) manjira(k, t0 + i * BEAT, i % 2 ? 0.018 : 0.03)
+  }
+  // the tune starts after one bar of groove
+  let t = BAR
+  let pass = 0
+  while (t < bars * BAR) {
+    for (const [n, beats] of tune) {
+      if (t >= bars * BAR) break
+      tone(k, n + (pass % 2 ? 12 : 0), t, beats * BEAT * 0.85, lead)
+      t += beats * BEAT
+    }
+    pass++
+  }
+}
+
+const SCORES: Record<TrackId, (k: Kit, bars: number) => void> = { sunny, mellow, drive, glow, mela }
 
 /** A fade in and out shaped for the reel, so it ends with the last shot. */
 function fades(g: GainNode, seconds: number, fadeIn: number) {
@@ -285,7 +357,7 @@ export function renderTrack(id: TrackId, ms: number): Promise<AudioBuffer> {
     comp.threshold.value = -14
     comp.ratio.value = 3
     const trim = ctx.createGain()
-    trim.gain.value = id === 'glow' ? 1.6 : 0.85
+    trim.gain.value = id === 'glow' ? 1.6 : id === 'mela' ? 1.25 : 0.85
     master.connect(comp).connect(trim).connect(ctx.destination)
     SCORES[id](makeKit(ctx, master), Math.ceil(seconds / BAR) + 1)
     hit = ctx.startRendering()
