@@ -20,6 +20,15 @@ export interface Features {
   colorfulness: number
   /** where the eye goes: a coarse grid over the photo, background near 0 */
   saliency: Saliency
+  /** faces and shut eyes, when the photo looked like it had people in it and the check ran */
+  eyes?: Eyes
+}
+
+/** Counts over the faces big enough to matter: at least a third the size of the largest. */
+export interface Eyes {
+  faces: number
+  /** of those, how many have both eyes shut */
+  closed: number
 }
 
 /** Row-major grid with the photo's own aspect, `cols` across by `rows` down. */
@@ -43,14 +52,42 @@ export interface Photo {
   hasCaptureTime: boolean
   geo?: GeoPoint
   f: Features
+  /** set when the photo is shown turned from how the file stores it */
+  upright?: Upright
+}
+
+/**
+ * How a photo is turned to sit upright. Applied in this order: the camera's
+ * EXIF orientation (only where the browser does not apply it itself), whole
+ * quarter turns, then a small tilt to level a horizon or table edge.
+ */
+export interface Turn {
+  /** EXIF orientation to apply by hand, 1 when the browser already did */
+  exif: number
+  /** quarter turns clockwise, 0 to 3 */
+  quarter: number
+  /** degrees clockwise, small; the photo is zoomed so no corner shows */
+  tilt: number
+}
+
+/** Who decided a turn: the camera tag, the on-device check, the AI check, or the user. */
+export type TurnBy = 'camera' | 'photo' | 'ai' | 'you'
+
+export interface Upright {
+  turn: Turn
+  by: TurnBy
+  /** object URL of the file as imported, so a turn can be redone from it */
+  original: string
 }
 
 /**
  * Why a photo is not in the picks. There is no cap on how many are kept:
  * a photo is only set aside for a reason that can be shown.
- * lookalike: a near copy of a kept shot. dropped: the user took it out.
+ * lookalike: a near copy of a kept shot. eyes: someone's eyes are shut (a
+ * lookalike with eyes open is kept instead, or every face in it blinked).
+ * dropped: the user took it out.
  */
-export type AsideReason = 'lookalike' | 'blurry' | 'dark' | 'dropped'
+export type AsideReason = 'lookalike' | 'blurry' | 'dark' | 'eyes' | 'dropped'
 
 export interface LookGroup {
   id: string
