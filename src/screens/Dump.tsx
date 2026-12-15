@@ -12,14 +12,8 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
   const [help, setHelp] = useState(false)
   /** photos read so far from the selection being added, shown as they come */
   const [incoming, setIncoming] = useState<Photo[]>([])
-  /**
-   * The picker is open or has just closed. On iPhone the phone converts the
-   * picked photos and re-encodes any videos before the page gets a single
-   * file, with nothing on screen, so the wait is shown from the tap.
-   */
-  const [picking, setPicking] = useState(false)
   const { photos } = props
-  const empty = !photos.length && !progress && !picking
+  const empty = !photos.length && !progress
   const shown = incoming.length ? [...photos, ...incoming] : photos
 
   // the models and import workers take a while to start, so they start while this screen is up
@@ -28,21 +22,7 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
     return () => clearTimeout(t)
   }, [])
 
-  function choose() {
-    setPicking(true)
-    input.current?.click()
-  }
-
-  // the picker was closed without choosing anything
-  useEffect(() => {
-    const el = input.current
-    const stop = () => setPicking(false)
-    el?.addEventListener('cancel', stop)
-    return () => el?.removeEventListener('cancel', stop)
-  }, [])
-
   async function add(files: File[]) {
-    setPicking(false)
     if (!files.length || progress) return
     setNotice('')
     setIncoming([])
@@ -67,7 +47,6 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
 
   async function sample(id: SampleId) {
     if (progress) return
-    setPicking(false)
     setNotice('')
     const made = await makeSample(id, (done, total) => setProgress({ done, total }))
     setProgress(null)
@@ -139,21 +118,8 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
               <div style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
             </div>
           </div>
-        ) : picking ? (
-          <div className="stack" style={{ width: '100%', margin: shown.length ? 'auto 0 0' : 'auto 0', padding: shown.length ? 0 : 24 }}>
-            <div className="small">Getting your photos ready…</div>
-            <div className="progress waiting" role="progressbar" aria-label="Getting files">
-              <div />
-            </div>
-            <div className="small">
-              Videos and big selections take longer.{' '}
-              <button className="link" onClick={choose}>
-                Choose again
-              </button>
-            </div>
-          </div>
         ) : empty ? (
-          <button className="drop-hit" onClick={choose}>
+          <button className="drop-hit" onClick={() => input.current?.click()}>
             <span className="drop-icon" aria-hidden="true">
               <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#17131c" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="3" y="5" width="18" height="14" rx="3" />
@@ -164,7 +130,7 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
             <span className="drop-label">Choose photos and videos</span>
           </button>
         ) : (
-          <button className="btn butter" style={{ marginTop: 'auto' }} onClick={choose}>
+          <button className="btn butter" style={{ marginTop: 'auto' }} onClick={() => input.current?.click()}>
             Add more
           </button>
         )}
