@@ -116,10 +116,10 @@ export default function App() {
         }
         setUpright((u) => ({ ...u, working: u.working - 1 }))
       })
-      .catch((e) => {
+      // a failed check is quiet: the photos stay as the camera and the on-device check left them
+      .catch(() => {
         if (run.signal.aborted) return
-        todo.forEach((p) => uprightSeen.current.delete(p.id))
-        setUpright((u) => ({ working: u.working - 1, error: aiErrorText(e) }))
+        setUpright((u) => ({ ...u, working: u.working - 1 }))
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photos, aiOn])
@@ -320,8 +320,6 @@ export default function App() {
         photos={photos}
         curation={curation}
         checking={upright.working > 0}
-        checkError={upright.error}
-        onTurn={(id, next) => turn(id, next, 'you')}
         onChange={setCuration}
         onNext={toDetails}
         onBack={back}
