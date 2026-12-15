@@ -4,15 +4,17 @@ import { callAI } from './client'
 
 /**
  * AI first guess for the details screen: what the set is of, a venue readable
- * in the photos, who was there and the best part. Sends up to eight of the
+ * in the photos, who was there and the best part. Sends up to sixteen of the
  * small grid previews and the time span to this app's own server, which asks
  * Claude (server/ai/details.ts). No location and no full-size photo is sent.
  */
 
-const MAX_IMAGES = 8
+const MAX_IMAGES = 16
 
 export interface DetailsGuess {
   kind: Kind
+  /** what the set is in a few words, '' when the model gave none */
+  label: string
   /** a few words on what the model saw, shown under the guess */
   reason: string
   /** a venue or place name read off the photos (a sign, a banner), else '' */
@@ -52,6 +54,7 @@ export async function guessDetailsWithAI(photos: Photo[], signal?: AbortSignal):
   const hl = clean(out.highlight, 40)
   return {
     kind,
+    label: clean(out.label, 30).replace(/^./, (c) => c.toUpperCase()),
     reason: clean(out.reason, 120),
     place: clean(out.place, 60),
     who: q.who.find((w) => w === out.who) ?? '',

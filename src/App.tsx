@@ -210,6 +210,7 @@ export default function App() {
           settleKind('ai')
           if (m.kind !== g.kind && !touched.current.has('highlight')) next.highlight = ''
           next.kind = g.kind
+          next.label = g.label
         }
         const q = questionsFor(next)
         if (g.who && q.who.includes(g.who) && !touched.current.has('who')) {
@@ -312,7 +313,7 @@ export default function App() {
     // kind the user picked stays, a guessed one is guessed again
     const keepKind = moment && kindBy === 'you'
     if (!keepKind) settleKind('photos')
-    const next = moment ? { ...found, kind: keepKind ? moment.kind : found.kind, name: moment.name, who: moment.who, highlight: moment.highlight, voice: moment.voice } : found
+    const next = moment ? { ...found, kind: keepKind ? moment.kind : found.kind, label: keepKind ? moment.label : '', name: moment.name, who: moment.who, highlight: moment.highlight, voice: moment.voice } : found
     // a place the user typed survives a trip back to swap photos
     if (moment && touched.current.has('place') && !found.places.some((p) => p.name)) next.places = moment.places
     setMoment(next)
@@ -423,7 +424,7 @@ export default function App() {
         onChange={changeMoment}
         onPickKind={(kind: Kind) => {
           settleKind('you')
-          changeMoment({ ...moment, kind, highlight: moment.kind === kind ? moment.highlight : '' })
+          changeMoment({ ...moment, kind, label: '', highlight: moment.kind === kind ? moment.highlight : '' })
         }}
         onAskAI={() => askAI(kept, detected, true)}
         onNext={toChoose}

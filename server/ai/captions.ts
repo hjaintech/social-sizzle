@@ -42,6 +42,8 @@ lines: exactly one line per photo marked for lines, in the order they are shown.
 /** The user's details as the browser sends them: places only as a count of tokens. */
 export interface Facts {
   kind: string
+  /** what it was in a few words, when the details screen has one */
+  label: string
   name: string
   places: number
   area: boolean
@@ -79,6 +81,7 @@ export function parseFacts(raw: unknown): Facts {
   const f = (raw ?? {}) as Partial<Facts>
   return {
     kind: typeof f.kind === 'string' && f.kind in KIND_TEXT ? f.kind : '',
+    label: text(f.label, 30),
     name: text(f.name, 80),
     places: typeof f.places === 'number' ? Math.max(0, Math.min(12, Math.round(f.places))) : 0,
     area: f.area === true,
@@ -91,7 +94,7 @@ export function parseFacts(raw: unknown): Facts {
 export function factsText(f: Facts): string {
   const places = Array.from({ length: f.places }, (_, i) => `{PLACE${i + 1}}`)
   const lines = [
-    f.kind && `What it was: ${KIND_TEXT[f.kind]}`,
+    (f.label || f.kind) && `What it was: ${f.label || KIND_TEXT[f.kind]}`,
     f.name && `Its name, as the person typed it: ${f.name}`,
     places.length > 0 && `Places, in order: ${places.join(', ')}`,
     f.area && 'The wider area: {AREA}',

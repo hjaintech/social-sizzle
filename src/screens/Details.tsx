@@ -56,7 +56,6 @@ export default function Details(props: {
   const placeWait = waiting('place') && !typedPlace.trim()
   // stops named by the AI from the map and the photos, still a guess until changed
   const mapWait = waiting('map') && !typedPlace.trim() && !guessed('map')
-  const mapNote = `${placeNames(m).length > 1 ? `${where.sub}. ` : ''}${'A guess'}`
   const aiPlace = guessed('place') ? (m.places.find((p) => p.name)?.name ?? '') : ''
   // a venue the AI read off the photos lands in the place field, ready to edit
   useEffect(() => {
@@ -76,12 +75,6 @@ export default function Details(props: {
 
   const days = dayCount(m)
   const whatSub = m.kind === 'trip' ? `${days} day${days > 1 ? 's' : ''}, ${Math.max(1, m.places.filter((p) => p.name).length)} place${m.places.filter((p) => p.name).length > 1 ? 's' : ''}` : m.kind ? m.name : 'Tap to pick'
-  const guessNote =
-    kindBy === 'you'
-      ? ''
-      : ai.status === 'working'
-        ? ''
-        : 'A guess'
 
   return (
     <Shell
@@ -113,17 +106,9 @@ export default function Details(props: {
             </svg>
           </span>
           <span className="grow stack" style={{ gap: 0 }}>
-            <b>{m.kind ? KIND_LABEL[m.kind] : 'What was this?'}</b>
+            <b>{m.label || (m.kind ? KIND_LABEL[m.kind] : 'What was this?')}</b>
             <span className="small">{whatSub}</span>
-            {kindBy !== 'you' && ai.status === 'working' ? (
-              <AiWait>Taking a closer look...</AiWait>
-            ) : (
-              guessNote && (
-                <span className="small" aria-live="polite">
-                  {guessNote}
-                </span>
-              )
-            )}
+            {kindBy !== 'you' && ai.status === 'working' && <AiWait>Taking a closer look...</AiWait>}
           </span>
           <Pencil />
         </button>
@@ -164,7 +149,7 @@ export default function Details(props: {
             ) : mapWait ? (
               <AiWait>{m.located ? 'Naming the places...' : 'Finding the place...'}</AiWait>
             ) : (
-            <span className="small">{where.main ? (guessed('place') ? 'A guess' : typedPlace.trim() ? 'Typed by you' : guessed('map') ? mapNote : where.sub) : m.located ? 'Not on the map' : 'No location'}</span>
+            <span className="small">{where.main ? (typedPlace.trim() && !guessed('place') ? 'Typed by you' : placeNames(m).length > 1 ? where.sub : '') : m.located ? 'Not on the map' : 'No location'}</span>
             )}
           </span>
           <Pencil />
@@ -189,7 +174,7 @@ export default function Details(props: {
 
       <div className="stack" role="group" aria-label={q.whoQ} style={{ gap: 6 }}>
         <b>
-          {q.whoQ} {waiting('who') ? <AiWait>Guessing from your photos...</AiWait> : guessed('who') && <span className="small">Guessed from your photos</span>}
+          {q.whoQ} {waiting('who') && <AiWait>Guessing from your photos...</AiWait>}
         </b>
         <div className="row wrap" style={{ gap: 6 }}>
           {q.who.map((w) => (
@@ -202,7 +187,7 @@ export default function Details(props: {
 
       <div className="stack" role="group" aria-label={q.highlightQ} style={{ gap: 6 }}>
         <b>
-          {q.highlightQ} {waiting('highlight') ? <AiWait>Guessing from your photos...</AiWait> : guessed('highlight') && <span className="small">Guessed from your photos</span>}
+          {q.highlightQ} {waiting('highlight') && <AiWait>Guessing from your photos...</AiWait>}
         </b>
         <div className="row wrap" style={{ gap: 6 }}>
           {q.highlights.map((h) => (
