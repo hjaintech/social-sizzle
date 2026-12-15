@@ -76,16 +76,15 @@ export default function Finish(props: {
   const tags = hashtags(moment)
   const storyText = storyWords(moment)
 
-  // story frames between the title frame and the closer carry a line each
-  const midFrames = props.frames.slice(1, props.frames.length > 2 ? -1 : undefined)
-  // a new voice asks again; a story has no caption, so its voice does not matter
-  const voiceKey = format === 'story' ? '' : moment.voice
+  // a new voice asks again. A story has no caption, and its stickers were
+  // already written from the photos when the chapters were named
+  const voiceKey = moment.voice
   useEffect(() => {
-    if (!useAI) return
+    if (!useAI || format === 'story') return
     const run = new AbortController()
     setAiState({ working: true, error: '' })
-    const linePhotos = format === 'reel' ? reel.slice(1).map((s) => s.map(photo)) : format === 'story' ? midFrames.map((f) => [photo(f.photoId)]) : []
-    writeWordsWithAI(moment, moment.voice, { caption: format !== 'story', forCaption: (format === 'carousel' ? edit.slides : shots).map(photo), forLines: linePhotos }, run.signal).then(
+    const linePhotos = format === 'reel' ? reel.slice(1).map((s) => s.map(photo)) : []
+    writeWordsWithAI(moment, moment.voice, { caption: true, forCaption: (format === 'carousel' ? edit.slides : shots).map(photo), forLines: linePhotos }, run.signal).then(
       (w) => {
         if (run.signal.aborted) return
         setAiState({ working: false, error: '' })
@@ -102,8 +101,6 @@ export default function Finish(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [useAI, voiceKey, aiRound])
 
-  /** A frame's sticker: the AI's line when there is one, else the chapter's own. */
-  const stickerAt = (i: number) => (i > 0 ? words?.lines[i - 1] : '') || props.frames[i].sticker
   const reelLines = format === 'reel' ? (words?.lines ?? []) : []
   const url = (id: string) => byId.get(id)!.url
   const photo = (id: string) => byId.get(id)!
@@ -141,8 +138,7 @@ export default function Finish(props: {
       } else if (format === 'story') {
         for (let i = 0; i < props.frames.length; i++) {
           const f = props.frames[i]
-          const last = i === props.frames.length - 1 && props.frames.length > 2
-          const overlay = i === 0 ? { title: storyText.title } : { sticker: last ? storyText.closer : stickerAt(i) }
+          const overlay = i === 0 ? { title: storyText.title } : { sticker: f.sticker }
           const clip = photo(f.photoId).clip
           // a clip's frame plays as a short video, where this browser can record one
           if (clip && (await reelPlan(false)) !== null) {
@@ -190,6 +186,16 @@ export default function Finish(props: {
     void build()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // stickers named from the photos can land after this screen opens: make the frames again
+  const stickerKey = format === 'story' ? props.frames.map((f) => f.sticker).join('|') : ''
+  const firstStickers = useRef(stickerKey)
+  useEffect(() => {
+    if (stickerKey === firstStickers.current) return
+    firstStickers.current = stickerKey
+    void build()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stickerKey])
 
   // new words on the frames mean new files: stills are made again, a reel waits for a new tap
   const firstWords = useRef(true)
@@ -394,17 +400,10 @@ export default function Finish(props: {
             </div>
             <div className="kv">
               <span className="eyebrow">Stickers</span>
-              <b>{[...new Set(midFrames.map((_, i) => stickerAt(i + 1)))].join(' · ') || 'None'}</b>
+              <b>{props.frames.slice(1).map((f) => f.sticker).filter(Boolean).join(' · ') || 'None'}</b>
             </div>
-            {props.frames.length > 2 && (
-              <div className="kv">
-                <span className="eyebrow">Closer, question box</span>
-                <b>{storyText.closer}</b>
-              </div>
-            )}
           </div>
-          {midFrames.length > 0 && <AiWrite {...aiProps} what="stickers" />}
-          <Built details={details} photos={!!words} />
+          <Built details={details} />
         </section>
       ) : (
         <section className="card">

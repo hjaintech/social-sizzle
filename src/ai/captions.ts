@@ -27,7 +27,7 @@ export interface AiWords {
 
 const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{200D}]/gu
 
-const b64 = (p: Photo) => p.thumb.slice(p.thumb.indexOf(',') + 1)
+export const b64 = (p: Photo) => p.thumb.slice(p.thumb.indexOf(',') + 1)
 
 function spread(photos: Photo[], n: number): Photo[] {
   if (n <= 0) return []
@@ -37,7 +37,7 @@ function spread(photos: Photo[], n: number): Photo[] {
 }
 
 /** Place names become tokens; the map to put them back never leaves the device. */
-function placeTokens(m: Moment) {
+export function placeTokens(m: Moment) {
   const tokens = new Map<string, string>()
   const names = placeNames(m)
   names.forEach((n, i) => tokens.set(`{PLACE${i + 1}}`, n))
@@ -47,7 +47,7 @@ function placeTokens(m: Moment) {
 }
 
 /** Puts place names back and drops stray emoji and hashtags. Text with an unknown token, or too long, comes back empty. */
-function finish(s: string, tokens: Map<string, string>, max: number, keepLines: boolean): string {
+export function finish(s: string, tokens: Map<string, string>, max: number, keepLines: boolean): string {
   let out = s
   for (const [t, name] of tokens) out = out.split(t).join(name)
   // a token it made up would leave a hole in the sentence: drop the whole text
@@ -65,6 +65,21 @@ function finish(s: string, tokens: Map<string, string>, max: number, keepLines: 
   return out.length <= max ? out : ''
 }
 
+/** The details sent with every AI writing request: places only as a count of tokens. */
+export function factsOf(m: Moment) {
+  const { places, area } = placeTokens(m)
+  const days = dayCount(m)
+  return {
+    kind: m.kind ?? '',
+    name: m.name.trim(),
+    places,
+    area,
+    when: `${whenText(m)}, ${days > 1 ? `${days} days` : dayPart(m.start).toLowerCase()}`,
+    who: m.who,
+    highlight: m.highlight.trim(),
+  }
+}
+
 /**
  * Writes the caption and per-photo lines in one call. `forCaption` are the
  * photos the post is made of; `forLines` are the photos that each need a line
@@ -75,8 +90,7 @@ export async function writeWordsWithAI(m: Moment, voice: Voice, opts: { caption:
   const lineIds = new Set(lineShots.flat().map((p) => p.id))
   // the line photos double as caption context; top up with a spread of the rest
   const extra = opts.caption ? spread(opts.forCaption.filter((p) => !lineIds.has(p.id)), CAPTION_IMAGES - Math.min(CAPTION_IMAGES, lineIds.size)) : []
-  const { tokens, places, area } = placeTokens(m)
-  const days = dayCount(m)
+  const { tokens } = placeTokens(m)
 
   const out = await callAI<{ caption?: unknown; lines?: unknown; refused?: boolean }>(
     'captions',
@@ -85,15 +99,7 @@ export async function writeWordsWithAI(m: Moment, voice: Voice, opts: { caption:
       caption: opts.caption,
       captionImages: extra.map(b64),
       lineImages: lineShots.map((g) => g.map(b64)),
-      facts: {
-        kind: m.kind ?? '',
-        name: m.name.trim(),
-        places,
-        area,
-        when: `${whenText(m)}, ${days > 1 ? `${days} days` : dayPart(m.start).toLowerCase()}`,
-        who: m.who,
-        highlight: m.highlight.trim(),
-      },
+      facts: factsOf(m),
     },
     signal,
   )

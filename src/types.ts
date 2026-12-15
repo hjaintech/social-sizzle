@@ -152,9 +152,11 @@ export interface Moment {
 export interface Chapter {
   id: string
   title: string
-  /** short text for stickers and slide labels */
+  /** short text for stickers and slide labels; '' for none */
   tag: string
   photoIds: string[]
+  /** the opening best shot and the closing runner-up, which stand alone */
+  role?: 'open' | 'close'
 }
 
 export interface Plan {

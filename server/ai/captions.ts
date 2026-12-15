@@ -34,24 +34,27 @@ Hard rules:
 caption: the post caption in the requested voice. Empty when not asked for.
 lines: exactly one line per photo marked for lines, in the order they are shown. Each is two to five words, at most ${LINE_MAX} characters, a quirky label for what that photo shows, no full stop at the end. Lines should differ from each other. An empty list when no lines are asked for.`
 
+/** The user's details as the browser sends them: places only as a count of tokens. */
+export interface Facts {
+  kind: string
+  name: string
+  places: number
+  area: boolean
+  when: string
+  who: string
+  highlight: string
+}
+
 interface Body {
   voice: Voice
   caption: boolean
   captionImages: string[]
   /** one group of previews per line; a split reel shot has two */
   lineImages: string[][]
-  facts: {
-    kind: string
-    name: string
-    places: number
-    area: boolean
-    when: string
-    who: string
-    highlight: string
-  }
+  facts: Facts
 }
 
-const isImage = (i: unknown) => typeof i === 'string' && i.length < MAX_IMAGE_CHARS && /^[A-Za-z0-9+/=]+$/.test(i)
+export const isImage = (i: unknown) => typeof i === 'string' && i.length < MAX_IMAGE_CHARS && /^[A-Za-z0-9+/=]+$/.test(i)
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\r\n{}]+/g, ' ').trim().slice(0, max) : '')
 
 function parse(raw: unknown): Body {
@@ -64,26 +67,23 @@ function parse(raw: unknown): Body {
   const caption = b?.caption === true
   if (!caption && !lineImages.length) throw new BadRequest('Ask for a caption, lines or both')
   if (!captionImages.length && !lineImages.length) throw new BadRequest('Send at least one image')
-  const f = (b?.facts ?? {}) as Partial<Body['facts']>
+  return { voice, caption, captionImages, lineImages, facts: parseFacts(b?.facts) }
+}
+
+export function parseFacts(raw: unknown): Facts {
+  const f = (raw ?? {}) as Partial<Facts>
   return {
-    voice,
-    caption,
-    captionImages,
-    lineImages,
-    facts: {
-      kind: typeof f.kind === 'string' && f.kind in KIND_TEXT ? f.kind : '',
-      name: text(f.name, 80),
-      places: typeof f.places === 'number' ? Math.max(0, Math.min(12, Math.round(f.places))) : 0,
-      area: f.area === true,
-      when: text(f.when, 60),
-      who: text(f.who, 30),
-      highlight: text(f.highlight, 60),
-    },
+    kind: typeof f.kind === 'string' && f.kind in KIND_TEXT ? f.kind : '',
+    name: text(f.name, 80),
+    places: typeof f.places === 'number' ? Math.max(0, Math.min(12, Math.round(f.places))) : 0,
+    area: f.area === true,
+    when: text(f.when, 60),
+    who: text(f.who, 30),
+    highlight: text(f.highlight, 60),
   }
 }
 
-function brief(b: Body): string {
-  const f = b.facts
+export function factsText(f: Facts): string {
   const places = Array.from({ length: f.places }, (_, i) => `{PLACE${i + 1}}`)
   const lines = [
     f.kind && `What it was: ${KIND_TEXT[f.kind]}`,
@@ -94,11 +94,15 @@ function brief(b: Body): string {
     f.who && `Who with: ${f.who}`,
     f.highlight && `Best part, in their words: ${f.highlight}`,
   ].filter(Boolean)
-  const ask = `${b.caption ? 'Write the caption.' : 'No caption needed, leave it empty.'} ${b.lineImages.length ? `Write exactly ${b.lineImages.length} lines, one for each photo marked "Photo for line".` : 'No lines needed, return an empty list.'}`
-  return `Details:\n${lines.join('\n')}\n\nVoice. ${VOICES[b.voice]}\n\n${ask}`
+  return `Details:\n${lines.join('\n')}`
 }
 
-const image = (data: string) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data } })
+function brief(b: Body): string {
+  const ask = `${b.caption ? 'Write the caption.' : 'No caption needed, leave it empty.'} ${b.lineImages.length ? `Write exactly ${b.lineImages.length} lines, one for each photo marked "Photo for line".` : 'No lines needed, return an empty list.'}`
+  return `${factsText(b.facts)}\n\nVoice. ${VOICES[b.voice]}\n\n${ask}`
+}
+
+export const image = (data: string) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data } })
 
 export const captions: AiRoute = async (client, raw) => {
   const b = parse(raw)
