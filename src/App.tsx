@@ -3,6 +3,7 @@ import type { Chapter, Curation, Format, Kind, Moment, Photo } from './types'
 import { aiErrorText, guessDetailsWithAI, saveKey, savedKey } from './ai/detailsGuess'
 import { curate } from './lib/curate'
 import { detectMoment, momentTitle, questionsFor } from './lib/moment'
+import { loadPlaceNames } from './lib/places'
 import { buildPlan, framesOf } from './lib/story'
 import Dump from './screens/Dump'
 import Picks from './screens/Picks'
@@ -169,9 +170,12 @@ export default function App() {
     setStep('dump')
   }
 
-  function toDetails() {
+  async function toDetails() {
     if (!curation) return
     const kept = curation.keptIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p)
+    // usually loaded already, from the moment located photos were added; if
+    // it fails, the short built-in list still names the well-known places
+    if (kept.some((p) => p.geo)) await loadPlaceNames().catch(() => {})
     const found = detectMoment(kept)
     setDetected(found)
     // keep answers already given if the user came back to swap a photo; a
@@ -201,6 +205,7 @@ export default function App() {
         onPhotos={setPhotos}
         onHome={home}
         onNext={() => {
+          if (photos.some((p) => p.geo)) loadPlaceNames().catch(() => {})
           setCuration(curate(photos))
           setMoment(null)
           resetAnswers()
