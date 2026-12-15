@@ -25,8 +25,6 @@ const COMPOSED: Record<TrackId, { kinds: Kind[]; moods: Mood[]; energy: number }
   mellow: { kinds: ['meal', 'everyday'], moods: ['chill', 'warm'], energy: 0.35 },
   drive: { kinds: ['party', 'event'], moods: ['night', 'groovy'], energy: 0.8 },
   glow: { kinds: ['everyday'], moods: ['dreamy', 'chill'], energy: 0.15 },
-  mela: { kinds: ['trip', 'event', 'meal', 'party'], moods: ['india', 'folk', 'playful'], energy: 0.62 },
-  dhol: { kinds: ['party', 'event', 'trip'], moods: ['india', 'filmi', 'groovy'], energy: 0.88 },
 }
 
 const MOOD_WORDS: Record<Mood, string> = {
@@ -124,13 +122,16 @@ export function rankMusic(moment: Moment, photos: Photo[], count = 10, vibe?: Vi
     if (vivid && (c.moods.includes('bright') || c.moods.includes('playful'))) s += 0.6
     if (!vivid && (c.moods.includes('chill') || c.moods.includes('dreamy'))) s += 0.3
     // the sound of the place matters more than anything else when the photos plainly show it
-    if (c.moods.includes('india')) s += indian ? (vibe ? 3.5 : 1.5) : inIndia ? 0.4 : -0.6
-    if (c.moods.includes('folk')) s += folk ? 1.5 : -0.2
-    // Indian-sounding, not classical: slow raga pieces sit lower unless the set is very calm
+    // soft and upbeat is the house sound: bright, warm, easy-paced instrumentals
+    if (c.moods.includes('bright') || c.moods.includes('warm')) s += 0.6
+    if (c.energy >= 0.3 && c.energy <= 0.7) s += 0.4
+    // a light nudge, not a takeover: Indian sets may get an Indian track in the list
+    if (c.moods.includes('india')) s += indian ? 0.6 : inIndia ? 0.2 : -0.6
+    if (c.moods.includes('folk')) s += folk ? 0.5 : 0
+    // slow raga pieces only for very calm sets
     if (c.moods.includes('classical')) s -= target < 0.3 ? 0.3 : 1.3
-    // upbeat, glitzy sets with an Indian touch get the Bollywood-style tracks
-    if (c.moods.includes('filmi')) s += (indian || inIndia) && upbeat ? 2 : inIndia ? -0.3 : -0.6
-    if (vibe) for (const m of vibe.moods) if (m !== 'folk' && c.moods.includes(m)) s += 0.6
+    if (c.moods.includes('filmi')) s += (indian || inIndia) && upbeat ? 0.8 : -0.3
+    if (vibe) for (const m of vibe.moods) if (m !== 'folk' && c.moods.includes(m)) s += 0.4
     // the composed tracks are a fallback, not the headline
     if (!c.credit) s -= 1
     return { c, s }
@@ -140,8 +141,7 @@ export function rankMusic(moment: Moment, photos: Photo[], count = 10, vibe?: Vi
   const out: MusicOption[] = []
   for (const { c } of scored) {
     const n = perGroup.get(c.group) ?? 0
-    // when the set is plainly Indian, the Indian album may fill more of the list
-    if (n >= (indian && c.moods.includes('india') ? 4 : 2)) continue
+    if (n >= 2) continue
     perGroup.set(c.group, n + 1)
     out.push({ choice: c.choice, name: c.name, line: c.line, credit: c.credit })
     if (out.length === count) break
