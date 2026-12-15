@@ -30,6 +30,7 @@ Hard rules:
 - Places are given only as tokens such as {PLACE1} or {AREA}. To mention a place, write its token exactly, with the braces. Never write a place name yourself and never make up a token.
 - No emoji. No hashtags (they are added separately). No quotation marks around the whole text.
 - Do not describe people's bodies or looks.
+- Write as the person posting. Never talk about the photos, the details or this request (no "in these photos", no remarks that something does not match). If a detail does not fit the photos, leave it out.
 
 caption: the post caption in the requested voice. Empty when not asked for.
 lines: exactly one line per photo marked for lines, in the order they are shown. Each is two to five words, at most ${LINE_MAX} characters, a quirky label for what that photo shows, no full stop at the end. Lines should differ from each other. An empty list when no lines are asked for.`
