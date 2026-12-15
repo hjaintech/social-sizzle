@@ -44,7 +44,8 @@ export default function Details(props: {
   const where = whereText(m)
   const noPlace = !whereText(detected).main
   const [editWhat, setEditWhat] = useState(false)
-  const [editWhere, setEditWhere] = useState(noPlace)
+  // the place box opens by itself only while there is no place; once one is known, a tap on the row opens it
+  const [editWhere, setEditWhere] = useState(noPlace && !where.main)
   const [typedPlace, setTypedPlace] = useState(noPlace ? where.main : '')
   const [otherOpen, setOtherOpen] = useState(false)
   const { kindBy, ai } = props
@@ -61,9 +62,15 @@ export default function Details(props: {
   useEffect(() => {
     if (aiPlace) {
       setTypedPlace(aiPlace)
-      setEditWhere(true)
+      setEditWhere(false)
     }
   }, [aiPlace])
+  // stops the AI named from the map or the photos close the box the same way
+  const mapNamed = guessed('map')
+  useEffect(() => {
+    if (mapNamed && !typedPlace.trim()) setEditWhere(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapNamed])
   const set = (patch: Partial<Moment>) => props.onChange({ ...m, ...patch })
 
   function typePlace(text: string) {
