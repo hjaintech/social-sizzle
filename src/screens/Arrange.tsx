@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Format, Moment, Photo } from '../types'
-import { drawFramed, drawOverlay, drawReel, loadImage } from '../lib/render'
+import { drawFramed, drawOverlay, drawReel, loadImage, loadPieces, stopClips } from '../lib/render'
 import { frame, postShape } from '../lib/frame'
 import { layoutCollage } from '../lib/collage'
 import { clock } from '../lib/story'
@@ -8,7 +8,7 @@ import { pairKey, reelShots, shotFramings, timeline } from '../lib/reel'
 import { musicKey, type MusicChoice } from '../lib/music'
 import { rankMusic, type MusicOption } from '../lib/musicPick'
 import { audioFor } from '../musicFiles'
-import { CollageView, Cta, Framed, Seg, Shell, Thumb } from '../ui'
+import { ClipMark, CollageView, Cta, Framed, Seg, Shell, Thumb } from '../ui'
 import type { Edit } from '../App'
 
 const STORY_FRAME_MS = 5000
@@ -21,6 +21,8 @@ export default function Arrange(props: {
   edit: Edit
   title: string
   frames: Array<{ photoId: string; sticker: string; label: string }>
+  /** chapter names and stickers are being written from the photos */
+  naming?: boolean
   byId: Map<string, Photo>
   heroes: string[]
   moment: Moment
@@ -32,7 +34,7 @@ export default function Arrange(props: {
   const { format, edit, byId } = props
   const shots = edit.chapters.flatMap((c) => c.photoIds)
   const reel = useMemo(() => reelShots(edit.chapters, byId, edit.apart), [edit.chapters, edit.apart, byId])
-  const tl = useMemo(() => timeline(reel), [reel])
+  const tl = useMemo(() => timeline(reel, byId), [reel, byId])
   const autoPairs = useMemo(() => reelShots(edit.chapters, byId).filter((s) => s.length > 1), [edit.chapters, byId])
   const storyMs = props.frames.length * STORY_FRAME_MS
   const mediaMs = format === 'reel' ? tl.total : storyMs
@@ -49,9 +51,16 @@ export default function Arrange(props: {
   const picker = <MusicPicker value={edit.music} options={options} onPick={pickMusic} playing={sound} />
   const reelPaint = useMemo(
     () =>
-      Promise.all(reel.map((s) => Promise.all(s.map((id) => loadImage(byId.get(id)!.url))).then((imgs) => imgs.map((img, j) => ({ img, framing: shotFramings(s, byId)[j] }))))).then(
-        (pieces): Painter => (ctx, t, w, h) => drawReel(ctx, pieces, tl, t, w, h, props.title),
-      ),
+      loadPieces(
+        reel.map((s) => {
+          const framings = shotFramings(s, byId)
+          return s.map((id, j) => ({ url: byId.get(id)!.url, framing: framings[j], clip: byId.get(id)!.clip }))
+        }),
+      ).then((pieces): Painter => {
+        const paint: Painter = (ctx, t, w, h, playing) => drawReel(ctx, pieces, tl, t, w, h, props.title, [], playing)
+        paint.stop = () => stopClips(pieces)
+        return paint
+      }),
     [reel, tl, byId, props.title],
   )
   const storyPaint = useMemo(
@@ -128,7 +137,8 @@ export default function Arrange(props: {
         In <em>story</em> order.
       </>
     )
-    sub = 'Strongest shot opens, then the story in order. Each shot holds about 2 seconds and cuts on the beat. Wide shots stay wide.'
+    const clips = reel.filter((r) => byId.get(r[0])?.clip).length
+    sub = `Strongest shot opens, then the story in order. Each shot holds about 2 seconds and cuts on the beat.${clips ? (clips > 1 ? ` Each of your ${clips} videos plays its best few seconds.` : ' Your video plays its best few seconds.') : ''} Wide shots stay wide.`
     note = `${reel.length} shots · ${clock(tl.total)} · 9:16 reel`
     body = (
       <>
@@ -168,7 +178,7 @@ export default function Arrange(props: {
         {props.frames.length} story <em>frames</em>.
       </>
     )
-    sub = 'One per chapter, each with its sticker. Reorder the chapters to reorder the frames.'
+    sub = props.naming ? 'Looking at each photo to write its label and sticker...' : 'One per chapter, each with its sticker. Reorder the chapters to reorder the frames.'
     cta = 'Looks good, finish'
     note = `${props.frames.length} frames · 5 s each · 9:16`
     body = (
@@ -188,7 +198,8 @@ export default function Arrange(props: {
             <figure className="frame" key={f.photoId + i}>
               <div className="box">
                 {byId.get(f.photoId) && <Framed photo={byId.get(f.photoId)!} aspect={9 / 16} allowFit />}
-                <span className="sticker">{i === 0 ? props.title : f.sticker}</span>
+                {byId.get(f.photoId)?.clip && <ClipMark seconds={byId.get(f.photoId)!.clip!.length} />}
+                {(i === 0 ? props.title : f.sticker) && <span className="sticker">{i === 0 ? props.title : f.sticker}</span>}
               </div>
               <figcaption>{f.label}</figcaption>
             </figure>
@@ -283,7 +294,7 @@ export default function Arrange(props: {
 }
 
 /** Draws the preview at time t. */
-type Painter = (ctx: CanvasRenderingContext2D, t: number, w: number, h: number) => void
+type Painter = ((ctx: CanvasRenderingContext2D, t: number, w: number, h: number, playing: boolean) => void) & { stop?: () => void }
 
 /**
  * Pick the music: the ten that fit this set best, your own file, or none.
@@ -385,7 +396,7 @@ function MotionPreview(props: { total: number; paint: Promise<Painter>; paintKey
       const t0 = performance.now()
       const tick = () => {
         if (!alive) return
-        paint(ctx, playing ? (performance.now() - t0) % total : 0, canvas.width, canvas.height)
+        paint(ctx, playing ? (performance.now() - t0) % total : 0, canvas.width, canvas.height, playing)
         if (playing) raf = requestAnimationFrame(tick)
       }
       tick()

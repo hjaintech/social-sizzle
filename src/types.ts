@@ -20,6 +20,8 @@ export interface Features {
   colorfulness: number
   /** where the eye goes: a coarse grid over the photo, background near 0 */
   saliency: Saliency
+  /** what the picture shows, as a unit-length vector from the on-device model; missing if it could not run */
+  look?: Float32Array
   /** faces and shut eyes, when the photo looked like it had people in it and the check ran */
   eyes?: Eyes
 }
@@ -38,10 +40,21 @@ export interface Saliency {
   data: Float32Array
 }
 
+/** The playable part of a video from the dump. Times are seconds into the file. */
+export interface Clip {
+  /** object URL of the whole video file */
+  src: string
+  duration: number
+  /** the stretch a reel or story plays */
+  start: number
+  length: number
+}
+
+/** One item of the dump: a photo, or a video clip shown by one still frame of it. */
 export interface Photo {
   id: string
   name: string
-  /** object URL of the full image */
+  /** object URL of the full image; for a clip, its poster frame */
   url: string
   /** small JPEG data URL for grids */
   thumb: string
@@ -52,6 +65,8 @@ export interface Photo {
   hasCaptureTime: boolean
   geo?: GeoPoint
   f: Features
+  /** set when this item is a video clip */
+  clip?: Clip
   /** set when the photo is shown turned from how the file stores it */
   upright?: Upright
 }
@@ -137,9 +152,11 @@ export interface Moment {
 export interface Chapter {
   id: string
   title: string
-  /** short text for stickers and slide labels */
+  /** short text for stickers and slide labels; '' for none */
   tag: string
   photoIds: string[]
+  /** the opening best shot and the closing runner-up, which stand alone */
+  role?: 'open' | 'close'
 }
 
 export interface Plan {

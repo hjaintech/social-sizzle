@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Format, Photo } from '../types'
-import { clock, reelMs } from '../lib/story'
+import { clock } from '../lib/story'
+import { reelShots, timeline } from '../lib/reel'
 import { postShape } from '../lib/frame'
 import { layoutCollage } from '../lib/collage'
 import { Shell } from '../ui'
@@ -16,6 +17,9 @@ const Chevron = () => (
 export default function Choose(props: { edit: Edit; frames: number; byId: Map<string, Photo>; kept: number; onPick: (f: Format) => void; onBack: () => void; onHome: () => void }) {
   const { edit, byId } = props
   const shots = edit.chapters.flatMap((c) => c.photoIds)
+  const reel = reelShots(edit.chapters, byId, edit.apart)
+  const reelClips = reel.filter((s) => byId.get(s[0])?.clip).length
+  const keptClips = shots.filter((id) => byId.get(id)?.clip).length
   const slides = layoutCollage(edit.slides.map((id) => byId.get(id)!), edit.square ? 1080 : 1350).slides
   const hero = byId.get(edit.hero)
   const shape = hero ? postShape(hero) : null
@@ -56,7 +60,7 @@ export default function Choose(props: { edit: Edit; frames: number; byId: Map<st
         {option(
           'reel',
           'Reel',
-          `Vertical video. ${shots.length} shot${shots.length > 1 ? 's' : ''}, ${clock(reelMs(shots.length))}.`,
+          `Vertical video. ${reel.length} shot${reel.length > 1 ? 's' : ''}${reelClips ? `, ${reelClips} of them videos` : ''}, ${clock(timeline(reel, byId).total)}.`,
           mini(
             shots[0],
             40,
@@ -72,14 +76,19 @@ export default function Choose(props: { edit: Edit; frames: number; byId: Map<st
         {option(
           'carousel',
           'Seamless carousel',
-          `Swipe post. One collage of ${edit.slides.length} photos across ${slides} slide${slides > 1 ? 's' : ''}.`,
+          `Swipe post. One collage of ${edit.slides.length} photos across ${slides} slide${slides > 1 ? 's' : ''}.${stillNote(edit.slides.filter((id) => byId.get(id)?.clip).length)}`,
           <span style={{ position: 'relative', display: 'block', width: 58, height: 60 }}>
             {mini(edit.slides[1] ?? edit.slides[0], 44, 55, null, { position: 'absolute', left: 14, top: 0 })}
             {mini(edit.slides[0], 44, 55, null, { position: 'absolute', left: 0, top: 5 })}
           </span>,
         )}
-        {option('post', 'Post', `One photo. Your strongest shot, ${shape?.label ?? '4:5 portrait'}.`, shape && shape.aspect > 1 ? mini(edit.hero, 58, Math.round(58 / shape.aspect)) : mini(edit.hero, 52, 65))}
+        {option('post', 'Post', `One photo. Your strongest shot, ${shape?.label ?? '4:5 portrait'}.${hero?.clip ? ' It is a still from a video: there are too few photos to pick from.' : keptClips ? ' Videos are left out.' : ''}`, shape && shape.aspect > 1 ? mini(edit.hero, 58, Math.round(58 / shape.aspect)) : mini(edit.hero, 52, 65))}
       </nav>
     </Shell>
   )
+}
+
+/** Carousels are still images: say so when videos are in one. */
+function stillNote(n: number): string {
+  return n ? ` ${n === 1 ? 'A video shows' : `${n} videos show`} as a still frame.` : ''
 }

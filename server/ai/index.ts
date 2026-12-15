@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { loadEnv, type Connect, type Plugin } from 'vite'
+import { captions } from './captions'
+import { chapters } from './chapters'
 import { details } from './details'
 import { upright } from './upright'
 import { BadRequest, type AiRoute, type AnthropicClient } from './types'
@@ -16,7 +18,7 @@ import { BadRequest, type AiRoute, type AnthropicClient } from './types'
  * The browser side calls it with callAI('<route>', body) from src/ai/client.ts.
  */
 
-const ROUTES: Record<string, AiRoute> = { details, upright }
+const ROUTES: Record<string, AiRoute> = { captions, chapters, details, upright }
 
 /** Largest request body accepted, in bytes. Eight 360px previews fit well inside. */
 const MAX_BODY = 2_000_000
@@ -51,7 +53,7 @@ function visitor(req: IncomingMessage): string {
   return String(h['cf-connecting-ip'] ?? h['x-forwarded-for'] ?? req.socket.remoteAddress ?? '?').split(',')[0].trim()
 }
 
-function middleware(getKey: () => string): Connect.NextHandleFunction {
+function middleware(getKey: () => string, getWorkspace: () => string): Connect.NextHandleFunction {
   let client: AnthropicClient | null = null
   let clientKey = ''
   const hits = new Map<string, number[]>()
@@ -74,36 +76,47 @@ function middleware(getKey: () => string): Connect.NextHandleFunction {
 
     try {
       const body = JSON.parse(await readBody(req)) as unknown
-      if (!client || clientKey !== key) {
+      const workspace = getWorkspace()
+      if (!client || clientKey !== key + workspace) {
         // loaded on first use, so the app still starts if the SDK is missing
         const { default: Anthropic } = await import('@anthropic-ai/sdk')
-        client = new Anthropic({ apiKey: key })
-        clientKey = key
+        // a key not scoped to one workspace must name the workspace on every request
+        client = new Anthropic({ apiKey: key, defaultHeaders: workspace ? { 'anthropic-workspace-id': workspace } : undefined })
+        clientKey = key + workspace
       }
       send(res, 200, await route(client, body))
     } catch (e) {
       if (e instanceof BadRequest || e instanceof SyntaxError) return send(res, 400, { error: e.message })
-      const status = (e as { status?: number }).status
-      // pass on what the browser can act on, never the key or Anthropic's raw message
-      const out = status === 401 || status === 403 ? 502 : status === 429 ? 429 : status && status >= 500 ? 503 : 500
-      console.error(`[ai/${path}]`, status ?? '', e instanceof Error ? e.message : e)
-      send(res, out, { error: out === 502 ? 'The server AI key was not accepted' : out === 429 ? 'The AI service is busy. Try again in a minute.' : 'The AI request failed' })
+      const err = e as { status?: number; name?: string; message?: string; error?: { error?: { type?: string; message?: string } } }
+      const status = err.status
+      const apiError = err.error?.error
+      // why it failed, in words safe to show: Anthropic's own error, never the key
+      const why = (apiError?.message ? `${apiError.type ?? 'error'}: ${apiError.message}` : `${err.name ?? 'Error'}: ${err.message ?? String(e)}`).split(key).join('***').slice(0, 300)
+      console.error(`[ai/${path}]`, status ?? '', why)
+      if (status === 401 || status === 403) return send(res, 502, { error: 'The server AI key was not accepted', detail: why })
+      if (status === 429 || status === 529 || (status ?? 0) >= 500) return send(res, 503, { error: 'The AI service is busy. Try again in a minute.', detail: why })
+      if (status) return send(res, 502, { error: 'The AI request was rejected', detail: why })
+      if (/connection|fetch|ENOTFOUND|EAI_AGAIN|ECONN|timed? ?out/i.test(why)) return send(res, 504, { error: 'The server could not reach the AI service', detail: why })
+      send(res, 500, { error: 'The AI request failed', detail: why })
     }
   }
 }
 
 export function aiServer(): Plugin {
   let key = ''
+  let workspace = ''
   return {
     name: 'ai-server',
     config(_, { mode }) {
-      key = (loadEnv(mode, process.cwd(), '').ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_API_KEY ?? '').trim()
+      const env = loadEnv(mode, process.cwd(), '')
+      key = (env.ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_API_KEY ?? '').trim()
+      workspace = (env.ANTHROPIC_WORKSPACE_ID ?? process.env.ANTHROPIC_WORKSPACE_ID ?? '').trim()
     },
     configureServer(server) {
-      server.middlewares.use('/api/ai', middleware(() => key))
+      server.middlewares.use('/api/ai', middleware(() => key, () => workspace))
     },
     configurePreviewServer(server) {
-      server.middlewares.use('/api/ai', middleware(() => key))
+      server.middlewares.use('/api/ai', middleware(() => key, () => workspace))
     },
   }
 }

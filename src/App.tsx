@@ -7,7 +7,8 @@ import { turnOf, turnPhoto } from './lib/ingest'
 import { curate } from './lib/curate'
 import { detectMoment, momentTitle, questionsFor } from './lib/moment'
 import { loadPlaceNames } from './lib/places'
-import { buildPlan, framesOf } from './lib/story'
+import { buildPlan, framePhotoOf, framesOf } from './lib/story'
+import { nameChaptersWithAI } from './ai/chapters'
 import { type MusicChoice } from './lib/music'
 import { rankMusic } from './lib/musicPick'
 import Dump from './screens/Dump'
@@ -88,7 +89,8 @@ export default function App() {
     turnQueue.current = turnQueue.current.then(async () => {
       const p = photosRef.current.find((x) => x.id === id)
       const t = p && next(p)
-      if (!p || !t) return
+      // a clip plays as the phone filmed it; its still is not turned on its own
+      if (!p || !t || p.clip) return
       try {
         const np = await turnPhoto(p, t, by)
         photosRef.current = photosRef.current.map((x) => (x.id === id ? np : x))
@@ -102,7 +104,7 @@ export default function App() {
   // with AI on for this app, new photos get the AI check for sideways shots
   useEffect(() => {
     if (!aiOn) return
-    const todo = photos.filter((p) => !uprightSeen.current.has(p.id) && p.upright?.by !== 'you')
+    const todo = photos.filter((p) => !p.clip && !uprightSeen.current.has(p.id) && p.upright?.by !== 'you')
     if (!todo.length) return
     todo.forEach((p) => uprightSeen.current.add(p.id))
     uprightRun.current ??= new AbortController()
@@ -116,10 +118,10 @@ export default function App() {
         }
         setUpright((u) => ({ ...u, working: u.working - 1 }))
       })
-      .catch((e) => {
+      // a failed check is quiet: the photos stay as the camera and the on-device check left them
+      .catch(() => {
         if (run.signal.aborted) return
-        todo.forEach((p) => uprightSeen.current.delete(p.id))
-        setUpright((u) => ({ working: u.working - 1, error: aiErrorText(e) }))
+        setUpright((u) => ({ ...u, working: u.working - 1 }))
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photos, aiOn])
@@ -249,6 +251,7 @@ export default function App() {
   function restart() {
     photos.forEach((p) => {
       URL.revokeObjectURL(p.url)
+      if (p.clip) URL.revokeObjectURL(p.clip.src)
       if (p.upright && p.upright.original !== p.url) URL.revokeObjectURL(p.upright.original)
     })
     uprightRun.current?.abort()
@@ -290,9 +293,47 @@ export default function App() {
     setStep('details')
   }
 
+  /** chapters being named from their photos; Arrange says so while it runs */
+  const [naming, setNaming] = useState(false)
+  const nameRun = useRef<AbortController | null>(null)
+  /**
+   * With AI on, each chapter gets a title and a sticker written from its own
+   * photos. The names land on the chapters by id, so a reorder in the meantime
+   * is kept; a chapter whose photos changed keeps the name it has.
+   */
+  function nameChapters(chapters: Chapter[], score: Record<string, number>, m: Moment) {
+    nameRun.current?.abort()
+    if (!aiOn || !chapters.length) return setNaming(false)
+    const run = new AbortController()
+    nameRun.current = run
+    setNaming(true)
+    nameChaptersWithAI(chapters, (c) => framePhotoOf(c, score), byId, m, run.signal).then(
+      (named) => {
+        if (run.signal.aborted) return
+        setNaming(false)
+        const byChapter = new Map(named.map((c) => [c.id, c]))
+        setEdit((e) =>
+          e && {
+            ...e,
+            chapters: e.chapters.map((c) => {
+              const n = byChapter.get(c.id)
+              return n && n.photoIds.join() === c.photoIds.join() ? { ...c, title: n.title, tag: n.tag } : c
+            }),
+          },
+        )
+      },
+      (e) => {
+        if (run.signal.aborted) return
+        setNaming(false)
+        console.warn('Naming chapters with AI failed', aiErrorText(e))
+      },
+    )
+  }
+
   function toChoose() {
     if (!curation || !moment) return
     const plan = buildPlan(photos, curation, moment)
+    nameChapters(plan.chapters, curation.score, moment)
     setEdit({ chapters: plan.chapters, slides: plan.slides, hero: plan.heroes[0], heroes: plan.heroes, square: false, apart: edit?.apart ?? [], music: edit?.music ?? rankMusic(moment, curation.keptIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p), 1)[0]?.choice ?? { kind: 'none' } })
     setStep('choose')
   }
@@ -319,8 +360,6 @@ export default function App() {
         photos={photos}
         curation={curation}
         checking={upright.working > 0}
-        checkError={upright.error}
-        onTurn={(id, next) => turn(id, next, 'you')}
         onChange={setCuration}
         onNext={toDetails}
         onBack={back}
@@ -368,7 +407,7 @@ export default function App() {
     )
   }
   if (step === 'arrange') {
-    return <Arrange format={format} edit={edit} title={title} frames={frames} byId={byId} heroes={edit.heroes} moment={moment} onEdit={setEdit} onNext={() => setStep('finish')} onBack={back} onHome={home} />
+    return <Arrange format={format} edit={edit} title={title} frames={frames} naming={naming} byId={byId} heroes={edit.heroes} moment={moment} onEdit={setEdit} onNext={() => setStep('finish')} onBack={back} onHome={home} />
   }
   return (
     <Finish
@@ -378,8 +417,7 @@ export default function App() {
       title={title}
       frames={frames}
       byId={byId}
-      // captions move to the server-side key in their own change; until then they stay off
-      aiKey=""
+      aiOn={aiOn}
       onVoice={(voice) => setMoment({ ...moment, voice })}
       onBack={back}
       onRestart={restart}

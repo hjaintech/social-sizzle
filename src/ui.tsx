@@ -118,6 +118,7 @@ export function Thumb(props: { photo: Photo; on?: boolean; off?: boolean; badge?
         </span>
       )}
       {props.badge && <span className="badge">{props.badge}</span>}
+      {props.photo.clip && <ClipMark seconds={props.photo.clip.length} />}
     </>
   )
   const style = props.ratio ? { aspectRatio: props.ratio } : undefined
@@ -130,6 +131,18 @@ export function Thumb(props: { photo: Photo; on?: boolean; off?: boolean; badge?
     <div className={cls} style={style}>
       {body}
     </div>
+  )
+}
+
+/** Marks a clip in a grid: a play sign and how long its stretch runs. */
+export function ClipMark(props: { seconds: number }) {
+  return (
+    <span className="clipmark" aria-label={`Video clip, ${Math.round(props.seconds)} seconds`}>
+      <svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M7 4l13 8-13 8z" />
+      </svg>
+      {Math.round(props.seconds)}s
+    </span>
   )
 }
 

@@ -29,7 +29,7 @@ export async function canEncodeMp4(): Promise<boolean> {
 export async function encodeMp4(
   canvas: HTMLCanvasElement,
   totalMs: number,
-  draw: (t: number) => void,
+  draw: (t: number) => void | Promise<void>,
   audio: AudioBuffer | null,
   onProgress: (p: number) => void,
 ): Promise<Blob> {
@@ -56,7 +56,7 @@ export async function encodeMp4(
     }
     const frames = Math.ceil((totalMs / 1000) * REEL_FPS)
     for (let f = 0; f < frames; f++) {
-      draw((f * 1000) / REEL_FPS)
+      await draw((f * 1000) / REEL_FPS)
       await video.add(f / REEL_FPS, 1 / REEL_FPS)
       if (f % 10 === 9) {
         onProgress((f + 1) / frames)
