@@ -129,6 +129,93 @@ export function layoutCollage(photos: Item[], slideH: number): Collage {
   return { slideW: SLIDE_W, slideH, slides, tiles }
 }
 
+/** The post's photos: the carousel picks, strongest first, leaving video stills out when there are photos. */
+export function postPicks(ids: string[], isClip: (id: string) => boolean): string[] {
+  const still = ids.filter((id) => !isClip(id))
+  return (still.length ? still : ids).slice(0, POST_MAX)
+}
+
+/** Most photos one post collage holds before each gets too small to read. */
+export const POST_MAX = 9
+const POST_ROW_MAX = 4
+
+/**
+ * Many photos in one 4:5 post: rows in order, each row as tall as its photos'
+ * shapes allow. Every way of splitting the photos into rows is tried, and the
+ * one that needs the least cropping wins, with a nudge toward giving the first
+ * photo (the strongest) a row of its own or a shared row of two.
+ */
+export function layoutPost(photos: Item[], w = SLIDE_W, h = 1350): Collage {
+  const list = photos.slice(0, POST_MAX)
+  const tiles: Tile[] = []
+  const innerW = w - 2 * MARGIN
+  const innerH = h - 2 * MARGIN
+  const n = list.length
+  if (!n) return { slideW: w, slideH: h, slides: 1, tiles }
+  const asp = list.map(aspectOf)
+
+  const rowH = (from: number, to: number) => {
+    let sum = 0
+    for (let i = from; i < to; i++) sum += asp[i]
+    return (innerW - (to - from - 1) * GAP) / sum
+  }
+  let best: number[] = [n]
+  let bestScore = Infinity
+  // a bitmask over the n-1 gaps between photos: a set bit starts a new row
+  for (let mask = 0; mask < 1 << (n - 1); mask++) {
+    const rows: number[] = []
+    let start = 0
+    for (let i = 1; i <= n; i++) {
+      if (i === n || mask & (1 << (i - 1))) {
+        rows.push(i - start)
+        start = i
+      }
+    }
+    if (rows.some((k) => k > POST_ROW_MAX)) continue
+    const hs: number[] = []
+    let at = 0
+    for (const k of rows) {
+      hs.push(rowH(at, at + k))
+      at += k
+    }
+    const natural = hs.reduce((a, b) => a + b, 0)
+    const room = innerH - (rows.length - 1) * GAP
+    if (room <= rows.length * 120) continue
+    let score = Math.abs(Math.log(room / natural))
+    score += 0.15 * Math.log(Math.max(...hs) / Math.min(...hs))
+    if (n >= 3 && rows[0] <= 2) score -= 0.08
+    if (score < bestScore) {
+      bestScore = score
+      best = rows
+    }
+  }
+
+  const hs: number[] = []
+  let at = 0
+  for (const k of best) {
+    hs.push(rowH(at, at + k))
+    at += k
+  }
+  const room = innerH - (best.length - 1) * GAP
+  const f = room / hs.reduce((a, b) => a + b, 0)
+  let y = MARGIN
+  at = 0
+  best.forEach((k, r) => {
+    const th = r === best.length - 1 ? MARGIN + innerH - y : hs[r] * f
+    let x = MARGIN
+    let sum = 0
+    for (let i = at; i < at + k; i++) sum += asp[i]
+    for (let i = at; i < at + k; i++) {
+      const tw = i === at + k - 1 ? MARGIN + innerW - x : ((innerW - (k - 1) * GAP) * asp[i]) / sum
+      tiles.push({ id: list[i].id, x, y, w: tw, h: th, framing: frame(list[i], tw / th) })
+      x += tw + GAP
+    }
+    y += th + GAP
+    at += k
+  })
+  return { slideW: w, slideH: h, slides: 1, tiles }
+}
+
 export const PAPER = '#fff4e6'
 
 /**

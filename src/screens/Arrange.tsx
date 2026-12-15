@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Format, Moment, Photo } from '../types'
 import { drawFramed, drawOverlay, drawReel, loadImage, loadPieces, stopClips } from '../lib/render'
-import { frame, postShape } from '../lib/frame'
-import { layoutCollage } from '../lib/collage'
+import { frame } from '../lib/frame'
+import { layoutCollage, layoutPost, postPicks } from '../lib/collage'
 import { clock } from '../lib/story'
 import { pairKey, reelShots, shotFramings, timeline } from '../lib/reel'
 import { musicKey, type MusicChoice } from '../lib/music'
@@ -75,6 +75,7 @@ export default function Arrange(props: {
   )
   const startOf = (id: string) => tl.starts[reel.findIndex((s) => s.includes(id))] ?? 0
   const collage = useMemo(() => layoutCollage(edit.slides.map((id) => byId.get(id)!), edit.square ? 1080 : 1350), [edit.slides, edit.square, byId])
+  const post = useMemo(() => layoutPost(postPicks(edit.slides, (id) => !!byId.get(id)?.clip).map((id) => byId.get(id)!)), [edit.slides, byId])
 
   function moveChapter(index: number, delta: number) {
     const next = [...edit.chapters]
@@ -248,28 +249,15 @@ export default function Arrange(props: {
   } else {
     heading = (
       <>
-        One <em>hero</em> shot.
+        One post, <em>{post.tiles.length}</em> photo{post.tiles.length > 1 ? 's' : ''}.
       </>
     )
-    sub = 'Picked for sharpness and color, kept in its own shape. Tap a runner-up to use it instead.'
-    const hero = byId.get(edit.hero)
-    const shape = hero ? postShape(hero) : null
-    note = `1 photo · ${shape?.label ?? '4:5 portrait'}`
-    const boxW = shape && shape.aspect > 1 ? 260 : 208
+    sub = 'Your picks in one collage, strongest first. Each photo is framed around its subject.'
+    note = `${post.tiles.length} photo${post.tiles.length > 1 ? 's' : ''} in one image · 4:5 portrait`
     body = (
-      <>
-        <div className="phone" style={{ width: boxW, height: Math.round(boxW / (shape?.aspect ?? 0.8)) }}>
-          {hero && shape && <Framed photo={hero} aspect={shape.aspect} alt="Your post" />}
-        </div>
-        <p className="eyebrow">
-          Hero and {Math.max(0, props.heroes.length - 1)} runner{props.heroes.length - 1 === 1 ? '' : 's'}-up
-        </p>
-        <div className="grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
-          {props.heroes.map((id) => (
-            <Thumb key={id} photo={byId.get(id)!} on={edit.hero === id} off={edit.hero !== id} label="Use this photo" onClick={() => props.onEdit({ ...edit, hero: id })} />
-          ))}
-        </div>
-      </>
+      <div className="phone" style={{ width: 245, height: 305 }}>
+        <CollageView collage={post} byId={byId} title="" height={300} slide={0} />
+      </div>
     )
   }
 

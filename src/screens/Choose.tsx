@@ -2,8 +2,7 @@ import type { ReactNode } from 'react'
 import type { Format, Photo } from '../types'
 import { clock } from '../lib/story'
 import { reelShots, timeline } from '../lib/reel'
-import { postShape } from '../lib/frame'
-import { layoutCollage } from '../lib/collage'
+import { layoutCollage, postPicks } from '../lib/collage'
 import { Shell } from '../ui'
 import type { Edit } from '../App'
 
@@ -21,8 +20,7 @@ export default function Choose(props: { edit: Edit; frames: number; byId: Map<st
   const reelClips = reel.filter((s) => byId.get(s[0])?.clip).length
   const keptClips = shots.filter((id) => byId.get(id)?.clip).length
   const slides = layoutCollage(edit.slides.map((id) => byId.get(id)!), edit.square ? 1080 : 1350).slides
-  const hero = byId.get(edit.hero)
-  const shape = hero ? postShape(hero) : null
+  const postCount = postPicks(edit.slides, (id) => !!byId.get(id)?.clip).length
   const thumb = (id: string | undefined) => (id ? byId.get(id)?.thumb : undefined)
   const mini = (id: string | undefined, w: number, h: number, extra?: ReactNode, style?: React.CSSProperties) => (
     <span className="mini" style={{ display: 'block', width: w, height: h, ...style }}>
@@ -82,7 +80,7 @@ export default function Choose(props: { edit: Edit; frames: number; byId: Map<st
             {mini(edit.slides[0], 44, 55, null, { position: 'absolute', left: 0, top: 5 })}
           </span>,
         )}
-        {option('post', 'Post', `One photo. Your strongest shot, ${shape?.label ?? '4:5 portrait'}.${hero?.clip ? ' It is a still from a video: there are too few photos to pick from.' : keptClips ? ' Videos are left out.' : ''}`, shape && shape.aspect > 1 ? mini(edit.hero, 58, Math.round(58 / shape.aspect)) : mini(edit.hero, 52, 65))}
+        {option('post', 'Post', `One image. A collage of ${postCount} of your picks, 4:5.${keptClips ? ' Videos are left out.' : ''}`, mini(edit.hero, 52, 65))}
       </nav>
     </Shell>
   )

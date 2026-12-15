@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Format, Moment, Photo, Voice } from '../types'
 import { hashtags, storyWords, usedDetails, writeCaption } from '../lib/caption'
 import { download, loadImage, recordReel, recordStoryClip, reelPlan, renderStill, toJpeg, unlockAudio, type ReelPlan } from '../lib/render'
-import { frame, postShape } from '../lib/frame'
-import { drawCollage, layoutCollage } from '../lib/collage'
+import { frame } from '../lib/frame'
+import { drawCollage, layoutCollage, layoutPost, postPicks } from '../lib/collage'
 import { clock } from '../lib/story'
 import { reelShots, shotFramings, timeline } from '../lib/reel'
 import { musicCredit, musicLabel, sliceAudio } from '../lib/music'
@@ -117,7 +117,7 @@ export default function Finish(props: {
     return clip ? Math.max(1000, clip.length * 1000) : STORY_FRAME_MS
   }
   const collage = useMemo(() => layoutCollage(edit.slides.map((id) => byId.get(id)!), edit.square ? 1080 : 1350), [edit.slides, edit.square, byId])
-  const shape = postShape(photo(edit.hero))
+  const post = useMemo(() => layoutPost(postPicks(edit.slides, (id) => !!byId.get(id)?.clip).map((id) => byId.get(id)!)), [edit.slides, byId])
 
   const buildRun = useRef(0)
   async function build(): Promise<Out | null> {
@@ -201,7 +201,13 @@ export default function Finish(props: {
           setBusy((i + 1) / collage.slides)
         }
       } else {
-        files = [{ blob: await renderStill(url(edit.hero), frame(photo(edit.hero), shape.aspect), shape.w, shape.h), name: 'post.jpg' }]
+        // every pick in one collage image
+        const imgs = new Map(await Promise.all(post.tiles.map(async (t) => [t.id, await loadImage(url(t.id))] as const)))
+        const canvas = document.createElement('canvas')
+        canvas.width = post.slideW
+        canvas.height = post.slideH
+        drawCollage(canvas.getContext('2d')!, post, imgs)
+        files = [{ blob: await toJpeg(canvas), name: 'post.jpg' }]
       }
       // a newer build (new AI words) replaces this one
       if (gen !== buildRun.current) return null
@@ -336,7 +342,7 @@ export default function Finish(props: {
     reel: { heading: 'Ready to', title: `Reel · ${clock(tl.total)}`, desc: `${reel.length} shots in ${edit.chapters.length} chapters, ${withMusic ? `with ${musicLabel(edit.music)}` : 'no music'}`, save: 'Save reel', w: 96, h: 170 },
     story: { heading: 'Story,', title: `Story · ${props.frames.length} frames`, desc: `${storyClips ? `Stickers on. ${storyClips} frame${storyClips > 1 ? 's play' : ' plays'} as a short video` : '5 s each, stickers on'}, ${withMusic ? `with ${musicLabel(edit.music)}` : 'no music'}`, save: `Save ${props.frames.length} frames`, w: 96, h: 170 },
     carousel: { heading: 'Carousel,', title: `Seamless carousel · ${collage.slides} slides`, desc: `One collage across the slides, ${edit.square ? '1:1' : '4:5'}, cover carries the title${slideClips ? `. ${slideClips === 1 ? 'A video shows' : `${slideClips} videos show`} as a still frame` : ''}`, save: `Save ${collage.slides} slides`, w: 96, h: edit.square ? 96 : 120 },
-    post: { heading: 'Post,', title: `Photo post · ${shape.label}`, desc: photo(edit.hero).clip ? 'A still frame from your video: a post cannot play video here' : 'Your hero shot, in its own shape', save: 'Save photo', w: shape.aspect > 1 ? 120 : 96, h: Math.round((shape.aspect > 1 ? 120 : 96) / shape.aspect) },
+    post: { heading: 'Post,', title: `Photo post · ${post.tiles.length} photo${post.tiles.length > 1 ? 's' : ''}`, desc: post.tiles.some((t) => photo(t.id).clip) ? 'One 4:5 collage. Videos show as a still frame: a post cannot play video here' : 'One 4:5 collage of your picks, strongest first', save: 'Save post', w: 96, h: 120 },
   }
   const m = meta[format]
   const noun = m.save.replace(/^Save /, '')
@@ -392,10 +398,10 @@ export default function Finish(props: {
 
       <section className="row" style={{ gap: 12 }}>
         <div className="phone" style={{ flex: 'none', width: m.w, height: m.h, alignSelf: 'auto' }}>
-          {format === 'carousel' ? (
-            <CollageView collage={collage} byId={byId} title={props.title} height={m.h - 5} slide={0} />
+          {format === 'carousel' || format === 'post' ? (
+            <CollageView collage={format === 'post' ? post : collage} byId={byId} title={format === 'post' ? '' : props.title} height={m.h - 5} slide={0} />
           ) : (
-            cover && <Framed photo={cover} aspect={format === 'post' ? shape.aspect : 9 / 16} allowFit={format !== 'post'} alt={`${format} cover`} />
+            cover && <Framed photo={cover} aspect={9 / 16} allowFit alt={`${format} cover`} />
           )}
           {(format === 'reel' || format === 'story') && <span className="band" style={{ fontSize: 10, padding: 4 }}>{props.title}</span>}
         </div>
