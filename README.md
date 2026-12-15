@@ -31,11 +31,12 @@ Screens 1 to 3 are shared. The format chosen on screen 4 decides what screens 5 
   - `analyze.ts` measures each photo (difference hash, sharpness, brightness, colorfulness).
   - `curate.ts` groups lookalikes and picks the best shots.
   - `places.ts` names places from a small built-in list, so no location leaves the device.
-  - `moment.ts` detects the kind, place and time, and supplies the questions for each kind.
+  - `moment.ts` makes a first guess at the kind from time and place, reads the place and time, and supplies the questions for each kind.
   - `story.ts` turns kept photos into chapters, then into shots, frames, slides and a hero.
   - `caption.ts` writes captions from the moment's fields only. It never invents a detail.
   - `render.ts` exports stills and records the reel.
   - `sample.ts` draws the sample sets.
+- `src/ai/kindGuess.ts`: the optional AI guess at the kind. Off until the user adds their own Anthropic API key on the details screen; then it sends up to 8 small previews (no location, no full-size photos) and the time span to Anthropic. The key is stored in the browser's localStorage. This is the only code that sends anything about the photos off the device.
 - `src/screens/`: one file per screen.
 - `src/brand.ts`: the app's name, in one place.
 
@@ -44,7 +45,7 @@ Screens 1 to 3 are shared. The format chosen on screen 4 decides what screens 5 
 - Photos only. Video clips are counted and left out.
 - Capture time and GPS are read from JPEG files. Other formats fall back to the file's date and no location.
 - The place list is short (about 90 places). Anywhere it cannot name, the app asks.
-- Only a trip is detected automatically. A meal and an event look the same to a clock and a compass, so the app asks which it is.
+- Without an AI key, the kind is a first guess from the clock and the map (several places or days: trip; a short stretch at a mealtime: meal; late and long: party; a few hours or more: event; else everyday). It is shown as a guess and changes in one tap. With a key, the guess comes from the photos themselves.
 - No face detection, so closed eyes are not caught.
 - The reel records in real time and has no audio.
-- Captions come from templates. There is no AI model in the loop.
+- Captions come from templates. The only AI in the app is the optional kind guess.

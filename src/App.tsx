@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { Chapter, Curation, Format, Moment, Photo } from './types'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Chapter, Curation, Format, Kind, Moment, Photo } from './types'
+import { aiErrorText, guessKindWithAI, saveKey, savedKey } from './ai/kindGuess'
 import { curate } from './lib/curate'
 import { detectMoment, momentTitle } from './lib/moment'
 import { buildPlan, framesOf } from './lib/story'
@@ -11,6 +12,16 @@ import Arrange from './screens/Arrange'
 import Finish from './screens/Finish'
 
 type Step = 'dump' | 'picks' | 'details' | 'choose' | 'arrange' | 'finish'
+
+/** Who settled the kind: the on-device first guess, the optional AI guess, or the user. */
+export type KindBy = 'photos' | 'ai' | 'you'
+export interface AiGuessState {
+  status: 'idle' | 'working' | 'done' | 'failed'
+  /** what the AI saw, when it guessed */
+  reason: string
+  error: string
+}
+const AI_IDLE: AiGuessState = { status: 'idle', reason: '', error: '' }
 
 /** What the user can still change after the plan is built. */
 export interface Edit {
@@ -34,6 +45,41 @@ export default function App() {
   const [moment, setMoment] = useState<Moment | null>(null)
   const [format, setFormat] = useState<Format>('reel')
   const [edit, setEdit] = useState<Edit | null>(null)
+  const [kindBy, setKindBy] = useState<KindBy>('photos')
+  const kindByRef = useRef<KindBy>('photos')
+  const [aiKey, setAiKey] = useState(savedKey)
+  const [ai, setAi] = useState<AiGuessState>(AI_IDLE)
+  const aiRun = useRef<AbortController | null>(null)
+
+  function settleKind(by: KindBy) {
+    kindByRef.current = by
+    setKindBy(by)
+  }
+
+  /**
+   * Asks the AI for a better guess. It does not override a kind the user
+   * picked, unless the user pressed "guess again" (force).
+   */
+  function askAI(kept: Photo[], key: string, force = false) {
+    aiRun.current?.abort()
+    if (!key || !kept.length) return setAi(AI_IDLE)
+    const run = new AbortController()
+    aiRun.current = run
+    setAi({ status: 'working', reason: '', error: '' })
+    guessKindWithAI(kept, key, run.signal).then(
+      (g) => {
+        if (run.signal.aborted) return
+        setAi({ status: 'done', reason: g.reason, error: '' })
+        if (kindByRef.current === 'you' && !force) return
+        settleKind('ai')
+        setMoment((m) => (m ? { ...m, kind: g.kind, highlight: m.kind === g.kind ? m.highlight : '' } : m))
+      },
+      (e) => {
+        if (run.signal.aborted) return
+        setAi({ status: 'failed', reason: '', error: aiErrorText(e) })
+      },
+    )
+  }
 
   useEffect(() => {
     window.scrollTo({ top: 0 })
@@ -53,6 +99,9 @@ export default function App() {
     setDetected(null)
     setMoment(null)
     setEdit(null)
+    aiRun.current?.abort()
+    setAi(AI_IDLE)
+    settleKind('photos')
     setStep('dump')
   }
 
@@ -61,8 +110,12 @@ export default function App() {
     const kept = curation.keptIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p)
     const found = detectMoment(kept)
     setDetected(found)
-    // keep answers already given if the user came back to swap a photo
-    setMoment(moment ? { ...found, kind: moment.kind ?? found.kind, name: moment.name, who: moment.who, highlight: moment.highlight, voice: moment.voice } : found)
+    // keep answers already given if the user came back to swap a photo; a
+    // kind the user picked stays, a guessed one is guessed again
+    const keepKind = moment && kindBy === 'you'
+    if (!keepKind) settleKind('photos')
+    setMoment(moment ? { ...found, kind: keepKind ? moment.kind : found.kind, name: moment.name, who: moment.who, highlight: moment.highlight, voice: moment.voice } : found)
+    if (!keepKind) askAI(kept, aiKey)
     setStep('details')
   }
 
@@ -82,6 +135,7 @@ export default function App() {
         onNext={() => {
           setCuration(curate(photos))
           setMoment(null)
+          settleKind('photos')
           setStep('picks')
         }}
       />
@@ -91,7 +145,36 @@ export default function App() {
     return <Picks photos={photos} curation={curation} onChange={setCuration} onNext={toDetails} onBack={() => setStep('dump')} onHome={home} />
   }
   if (step === 'details' || !edit) {
-    return <Details moment={moment} detected={detected} kept={curation.keptIds.length} onChange={setMoment} onNext={toChoose} onBack={() => setStep('picks')} onHome={home} />
+    const kept = curation.keptIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p)
+    return (
+      <Details
+        moment={moment}
+        detected={detected}
+        kept={kept.length}
+        kindBy={kindBy}
+        ai={ai}
+        hasKey={!!aiKey}
+        onChange={setMoment}
+        onPickKind={(kind: Kind) => {
+          settleKind('you')
+          setMoment({ ...moment, kind, highlight: moment.kind === kind ? moment.highlight : '' })
+        }}
+        onAskAI={() => askAI(kept, aiKey, true)}
+        onKey={(key) => {
+          saveKey(key)
+          setAiKey(key)
+          if (key) {
+            if (kindBy !== 'you') askAI(kept, key)
+          } else {
+            aiRun.current?.abort()
+            setAi(AI_IDLE)
+          }
+        }}
+        onNext={toChoose}
+        onBack={() => setStep('picks')}
+        onHome={home}
+      />
+    )
   }
   if (step === 'choose') {
     return (
