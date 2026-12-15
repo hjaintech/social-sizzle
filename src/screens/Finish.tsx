@@ -267,7 +267,7 @@ export default function Finish(props: {
 
   function saveToDevice(files: Out) {
     files.forEach((f, i) => setTimeout(() => download(f.blob, f.name), i * 300))
-    setSaved(`Saved ${files.length} file${files.length > 1 ? 's' : ''} to your downloads.`)
+    setSaved(`Saved ${files.length} file${files.length > 1 ? 's' : ''}.`)
   }
 
   /** The main button: make the files if they are not made yet, then share them on a phone or save them on a computer. */
@@ -303,15 +303,15 @@ export default function Finish(props: {
         format === 'story'
           ? 'Sent to the share sheet.'
           : copiedNow
-            ? 'Sent to the share sheet. The caption is copied, paste it in Instagram.'
-            : 'Sent to the share sheet. Copy the caption below before you post.',
+            ? 'Caption copied.'
+            : 'Copy the caption before you post.',
       )
     } catch (e) {
       // closing the share sheet is not an error
       if (e instanceof DOMException && e.name === 'AbortError') return
       // the tap no longer counted (Safari after a long wait): ask for a fresh one
       if (e instanceof DOMException && e.name === 'NotAllowedError') {
-        setError('The share sheet did not open. Tap Share again, or save the files instead.')
+        setError('Share did not open. Try again.')
         return
       }
       saveToDevice(files)
@@ -331,18 +331,17 @@ export default function Finish(props: {
       await navigator.clipboard.writeText(captionText())
       flashCopied()
     } catch {
-      setError('Could not reach the clipboard. Select the caption and copy it by hand.')
+      setError('Could not copy. Select the caption and copy it.')
     }
   }
 
-  const slideClips = edit.slides.filter((id) => byId.get(id)?.clip).length
   const storyClips = props.frames.filter((f) => byId.get(f.photoId)?.clip).length
   const cover = byId.get(format === 'post' ? edit.hero : format === 'carousel' ? edit.slides[0] : format === 'story' ? props.frames[0]?.photoId : shots[0])
   const meta: Record<Format, { heading: string; title: string; desc: string; save: string; w: number; h: number }> = {
     reel: { heading: 'Ready to', title: `Reel · ${clock(tl.total)}`, desc: `${reel.length} shots in ${edit.chapters.length} chapters, ${withMusic ? `with ${musicLabel(edit.music)}` : 'no music'}`, save: 'Save reel', w: 96, h: 170 },
     story: { heading: 'Story,', title: `Story · ${props.frames.length} frames`, desc: `${storyClips ? `Stickers on. ${storyClips} frame${storyClips > 1 ? 's play' : ' plays'} as a short video` : '5 s each, stickers on'}, ${withMusic ? `with ${musicLabel(edit.music)}` : 'no music'}`, save: `Save ${props.frames.length} frames`, w: 96, h: 170 },
-    carousel: { heading: 'Carousel,', title: `Seamless carousel · ${collage.slides} slides`, desc: `One collage across the slides, ${edit.square ? '1:1' : '4:5'}, cover carries the title${slideClips ? `. ${slideClips === 1 ? 'A video shows' : `${slideClips} videos show`} as a still frame` : ''}`, save: `Save ${collage.slides} slides`, w: 96, h: edit.square ? 96 : 120 },
-    post: { heading: 'Post,', title: `Photo post · ${post.tiles.length} photo${post.tiles.length > 1 ? 's' : ''}`, desc: post.tiles.some((t) => photo(t.id).clip) ? 'One 4:5 collage. Videos show as a still frame: a post cannot play video here' : 'One 4:5 collage of your picks, strongest first', save: 'Save post', w: 96, h: 120 },
+    carousel: { heading: 'Carousel,', title: `Seamless carousel · ${collage.slides} slides`, desc: `One collage, ${edit.square ? '1:1' : '4:5'}`, save: `Save ${collage.slides} slides`, w: 96, h: edit.square ? 96 : 120 },
+    post: { heading: 'Post,', title: `Photo post · ${post.tiles.length} photo${post.tiles.length > 1 ? 's' : ''}`, desc: 'One 4:5 collage', save: 'Save post', w: 96, h: 120 },
   }
   const m = meta[format]
   const noun = m.save.replace(/^Save /, '')
@@ -418,18 +417,17 @@ export default function Finish(props: {
           {format === 'reel' && !out && plan !== undefined && (
             <div className="small">
               {cantRecord
-                ? 'This browser cannot make video. Open this page in Chrome or Safari.'
+                ? 'Cannot make video here. Try Chrome or Safari.'
                 : plan === 'fast'
-                  ? `Takes a few seconds${withMusic ? ', sound included' : ''}. Keep this screen open.`
-                  : `Records in real time, about ${Math.round(tl.total / 1000)} seconds${withMusic ? ', sound included' : ''}. Keep this screen open.`}
+                  ? 'Keep this screen open.'
+                  : `About ${Math.round(tl.total / 1000)} s. Keep this screen open.`}
             </div>
           )}
           {format === 'reel' && plan === 'webm' && (
             <div className="small">
-              {webm ? 'This file is WebM' : 'This browser can only make WebM video'}, which Instagram does not accept. For an MP4, make the reel in Chrome or Safari.
+              {webm ? 'WebM file' : 'Only WebM here'}, which Instagram rejects. Use Chrome or Safari.
             </div>
           )}
-          {shareFirst && format !== 'story' && <div className="small">Sharing also copies the caption.</div>}
         </div>
       </section>
       {saved && <div className="tag" style={{ alignSelf: 'flex-start', background: 'var(--lime)', borderRadius: 12 }}>{saved}</div>}
@@ -462,7 +460,7 @@ export default function Finish(props: {
             </div>
           )}
           <button className={`btn${copied ? '' : ' butter'}`} style={copied ? { background: 'var(--lime)' } : undefined} onClick={() => void copy()}>
-            {copied ? 'Copied. Paste it in Instagram' : 'Copy caption'}
+            {copied ? 'Copied' : 'Copy caption'}
           </button>
           <Built details={details} photos={!!words} />
           {credit && <div className="small">{credit}</div>}
@@ -480,10 +478,10 @@ function AiWrite(props: { what: string; hasKey: boolean; on: boolean; working: b
     <div className="stack" style={{ gap: 4 }}>
       <div className="row wrap" style={{ gap: 6 }}>
         {props.working ? (
-          <AiWait>Writing a quirky {props.what}...</AiWait>
+          <AiWait>Writing...</AiWait>
         ) : (
           <button className="link" onClick={props.onWrite}>
-            {props.on ? 'Write another' : `Write a quirky ${props.what} with AI`}
+            {props.on ? 'Write another' : 'Write with AI'}
           </button>
         )}
         {props.on && !props.working && (
@@ -494,12 +492,9 @@ function AiWrite(props: { what: string; hasKey: boolean; on: boolean; working: b
       </div>
       {props.error && (
         <p className="small" role="status" style={{ margin: 0 }}>
-          AI writing did not work: {props.error}
+          AI failed: {props.error}
         </p>
       )}
-      <p className="small" style={{ margin: 0 }}>
-        AI sees small previews of your photos and your details. No locations or full-size photos leave the device.
-      </p>
     </div>
   )
 }
@@ -507,7 +502,7 @@ function AiWrite(props: { what: string; hasKey: boolean; on: boolean; working: b
 function Built(props: { details: string[]; photos?: boolean }) {
   return (
     <>
-      <p className="eyebrow">{props.photos ? 'Built from the details and the photos' : 'Built from the details'}</p>
+      <p className="eyebrow">From your details</p>
       <ul className="tags">
         {props.details.map((d, i) => (
           <li key={d} className="tag" style={{ background: TINTS[i % TINTS.length], fontSize: 12 }}>

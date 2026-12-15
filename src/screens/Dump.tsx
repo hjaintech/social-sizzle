@@ -11,7 +11,6 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
   const [over, setOver] = useState(false)
   const [help, setHelp] = useState(false)
   const { photos } = props
-  const clipCount = photos.filter((p) => p.clip).length
 
   async function add(files: File[]) {
     if (!files.length || progress) return
@@ -20,10 +19,10 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
     setProgress(null)
     const all = [...photos, ...result.photos].sort((a, b) => a.takenAt - b.takenAt)
     const notes: string[] = []
-    if (result.skippedVideos) notes.push(`${result.skippedVideos} video${result.skippedVideos > 1 ? 's' : ''} left out: too short, or this browser cannot play ${result.skippedVideos > 1 ? 'them' : 'it'}.`)
-    if (result.skippedOther) notes.push(`${result.skippedOther} file${result.skippedOther > 1 ? 's' : ''} could not be read or went past the limit.`)
-    if (all.length > MAX_PHOTOS) notes.push(`Only the first ${MAX_PHOTOS} photos are used.`)
-    if (!result.photos.length && !notes.length) notes.push('No photos or videos found in that selection.')
+    if (result.skippedVideos) notes.push(`${result.skippedVideos} video${result.skippedVideos > 1 ? 's' : ''} skipped.`)
+    if (result.skippedOther) notes.push(`${result.skippedOther} file${result.skippedOther > 1 ? 's' : ''} skipped.`)
+    if (all.length > MAX_PHOTOS) notes.push(`Kept the first ${MAX_PHOTOS}.`)
+    if (!result.photos.length && !notes.length) notes.push('No photos or videos found.')
     setNotice(notes.join(' '))
     props.onPhotos(all.slice(0, MAX_PHOTOS))
   }
@@ -92,7 +91,7 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
         {progress ? (
           <div className="stack" style={{ width: '100%' }}>
             <div className="small">
-              Reading your files… {progress.done}/{progress.total}
+              Reading… {progress.done}/{progress.total}
             </div>
             <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
               <div style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
@@ -117,12 +116,11 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
 
       </section>
 
-      {clipCount > 0 && <div className="small">Videos play in reels and stories. Carousels and posts show a still from them.</div>}
       {notice && <div className="error">{notice}</div>}
 
       {!photos.length && !progress && (
         <section className="stack">
-          <p className="eyebrow">No photos handy? Try a sample</p>
+          <p className="eyebrow">Or try a sample</p>
           <div className="row wrap">
             <button className="chip" onClick={() => void sample('trip')}>
               A trip
