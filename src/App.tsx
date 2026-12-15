@@ -422,6 +422,7 @@ export default function App() {
       frames={frames}
       byId={byId}
       aiOn={aiOn}
+      naming={naming}
       onVoice={(voice) => setMoment({ ...moment, voice })}
       onBack={back}
       onRestart={restart}

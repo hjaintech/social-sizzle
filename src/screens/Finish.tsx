@@ -26,6 +26,8 @@ export default function Finish(props: {
   byId: Map<string, Photo>
   /** AI is set up for this app: write the words with it straight away */
   aiOn: boolean
+  /** story stickers are still being written from the photos */
+  naming?: boolean
   onVoice: (v: Voice) => void
   onBack: () => void
   onRestart: () => void
@@ -400,7 +402,7 @@ export default function Finish(props: {
             </div>
             <div className="kv">
               <span className="eyebrow">Stickers</span>
-              <b>{props.frames.slice(1).map((f) => f.sticker).filter(Boolean).join(' · ') || 'None'}</b>
+              {props.naming ? <AiWait>Writing a sticker for each photo...</AiWait> : <b>{props.frames.slice(1).map((f) => f.sticker).filter(Boolean).join(' · ') || 'None'}</b>}
             </div>
           </div>
           <Built details={details} />
