@@ -3,12 +3,14 @@ import type { GeoPoint } from '../types'
 export interface ExifInfo {
   takenAt?: number
   geo?: GeoPoint
+  /** EXIF orientation, 1 to 8. 1 is upright as stored. */
+  orientation?: number
 }
 
 const TYPE_SIZE: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 }
 
 /**
- * Reads capture time and GPS position from a photo's EXIF block.
+ * Reads capture time, GPS position and orientation from a photo's EXIF block.
  * JPEG keeps it in an APP1 segment near the start; HEIC/HEIF keeps it as an
  * "Exif" item that the file's meta box points to.
  * Anything unreadable returns {} so the caller can fall back to the file time.
@@ -238,6 +240,12 @@ function parseTiff(view: DataView, base: number): ExifInfo {
 
   const info: ExifInfo = {}
   const ifd0 = readIfd(u32(base + 4))
+
+  const orient = ifd0.get(0x0112)
+  if (orient && orient.type === 3) {
+    const o = u16(orient.at)
+    if (o >= 1 && o <= 8) info.orientation = o
+  }
 
   // "YYYY:MM:DD HH:MM:SS", local to where the photo was taken
   const exifPtr = ifd0.get(0x8769)

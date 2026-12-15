@@ -17,6 +17,8 @@ interface Shot {
   blur?: boolean
   dark?: boolean
   portrait?: boolean
+  /** degrees the camera was off level, clockwise; the app should straighten it */
+  tilt?: number
   /** hours after the set's start */
   at: number
   geo?: GeoPoint
@@ -195,8 +197,18 @@ async function shoot(s: Shot): Promise<Blob> {
   const ctx = out.getContext('2d')!
   if (s.blur) ctx.filter = 'blur(9px)'
   const d = s.shift ?? 0
+  if (s.tilt) {
+    // a crooked hand: the scene turned and filling the frame
+    const a = (s.tilt * Math.PI) / 180
+    const z = Math.cos(Math.abs(a)) + Math.sin(Math.abs(a)) * Math.max(w / h, h / w)
+    ctx.translate(w / 2, h / 2)
+    ctx.rotate(a)
+    ctx.scale(z, z)
+    ctx.translate(-w / 2, -h / 2)
+  }
   // a retake: same scene, camera nudged
   ctx.drawImage(base, -d, -d * 0.5, w + d * 2, h + d)
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.filter = 'none'
   if (s.dark) {
     ctx.fillStyle = 'rgba(0,0,0,0.9)'
@@ -229,7 +241,7 @@ const SETS: Record<SampleId, { start: Date; shots: Shot[] }> = {
       { scene: 'tea', seed: 23, dark: true, at: 60, geo: THEKKADY },
       { scene: 'beach', seed: 51, at: 74, geo: VARKALA },
       { scene: 'beach', seed: 51, shift: 11, at: 74.01, geo: VARKALA },
-      { scene: 'beach', seed: 52, at: 76, geo: VARKALA },
+      { scene: 'beach', seed: 52, tilt: 4, at: 76, geo: VARKALA },
       { scene: 'food', seed: 32, portrait: true, at: 78, geo: VARKALA },
       { scene: 'sunset', seed: 61, at: 82, geo: VARKALA },
       { scene: 'sunset', seed: 61, shift: 8, at: 82.01, geo: VARKALA },
@@ -254,7 +266,7 @@ const SETS: Record<SampleId, { start: Date; shots: Shot[] }> = {
       { scene: 'crowd', seed: 121, at: 1.4, geo: BENGALURU },
       { scene: 'room', seed: 102, dark: true, at: 1.6, geo: BENGALURU },
       { scene: 'food', seed: 114, portrait: true, at: 1.8, geo: BENGALURU },
-      { scene: 'room', seed: 103, at: 2, geo: BENGALURU },
+      { scene: 'room', seed: 103, tilt: -5, at: 2, geo: BENGALURU },
     ],
   },
   event: {
