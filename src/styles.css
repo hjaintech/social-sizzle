@@ -20,7 +20,7 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; overscroll-behavior-y: none; }
 body {
   margin: 0;
   background: var(--paper-2);
@@ -29,9 +29,15 @@ body {
   font-size: 15px;
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  /* no pull-to-refresh: a reload would lose every photo and answer */
+  overscroll-behavior-y: none;
 }
 button, input, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+/* 16px or more stops iOS from zooming the page when a field gets focus */
+input, textarea, select { font-size: 16px; }
+img { -webkit-touch-callout: none; -webkit-user-drag: none; }
 button:disabled { cursor: default; opacity: 0.5; }
 img { display: block; max-width: 100%; }
 em { font-family: var(--serif); font-style: italic; font-weight: 400; }
@@ -64,8 +70,13 @@ em { font-family: var(--serif); font-style: italic; font-weight: 400; }
 .pill { font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; background: var(--ink); color: var(--lime); padding: 5px 10px; border-radius: 999px; white-space: nowrap; }
 
 .main { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 20px 16px 20px; }
-.footer { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, var(--paper) 26%); }
+.footer { position: sticky; bottom: 0; z-index: 4; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, var(--paper) 26%); }
 .note { margin: 0; text-align: center; font-size: 13px; color: var(--ink-2); }
+.note .link { min-height: 40px; font-size: 13px; }
+/* while the keyboard is up, the sticky footer would sit on top of the field being typed in */
+.app.typing .footer { position: static; background: none; }
+/* touch screens cannot drag a folder in */
+@media (hover: none) { .no-touch { display: none; } }
 
 h1 { margin: 0; font-size: 34px; line-height: 1.08; font-weight: 800; letter-spacing: -0.03em; }
 h1 em { font-size: 38px; background: var(--lime); padding: 0 6px; border-radius: 8px; }
@@ -129,7 +140,7 @@ textarea.input { padding: 12px 14px; min-height: 132px; resize: vertical; line-h
 .shot { flex: none; width: 24px; height: 42px; border: 1.5px solid var(--ink); border-radius: 5px; overflow: hidden; background: var(--ink); }
 .shot img { width: 100%; height: 100%; object-fit: cover; }
 .mover { display: flex; flex-direction: column; }
-.mover button { width: 32px; height: 22px; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 800; }
+.mover button { width: 44px; height: 30px; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 800; }
 
 .phone { align-self: center; position: relative; border: var(--bw) solid var(--ink); border-radius: 18px; overflow: hidden; box-shadow: 4px 4px 0 var(--ink); background: var(--ink); }
 .phone canvas, .phone img { display: block; width: 100%; height: 100%; object-fit: cover; }

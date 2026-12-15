@@ -1,6 +1,7 @@
 import type { GeoPoint, Photo } from '../types'
 import { measure } from './analyze'
-import { readExif } from './exif'
+import { isHeif, readExif } from './exif'
+import { heicToJpeg } from './heic'
 
 export const MAX_PHOTOS = 300
 const THUMB_EDGE = 360
@@ -24,13 +25,33 @@ async function decode(blob: Blob): Promise<{ src: CanvasImageSource; w: number; 
   const url = URL.createObjectURL(blob)
   const img = new Image()
   img.src = url
-  await img.decode()
+  try {
+    await img.decode()
+  } catch (err) {
+    URL.revokeObjectURL(url)
+    throw err
+  }
   return { src: img, w: img.naturalWidth, h: img.naturalHeight, close: () => URL.revokeObjectURL(url) }
+}
+
+/**
+ * Decodes with the browser first. Only Safari reads HEIC itself, so when that
+ * fails on a HEIC file it is converted on-device to a JPEG, and the JPEG is
+ * what the later screens draw from.
+ */
+async function decodeAny(blob: Blob) {
+  try {
+    return { img: await decode(blob), source: blob }
+  } catch (err) {
+    if (!(await isHeif(blob))) throw err
+    const source = await heicToJpeg(blob)
+    return { img: await decode(source), source }
+  }
 }
 
 /** Turns one image blob into a Photo: thumbnail, measurements, time and place. */
 export async function photoFromBlob(blob: Blob, name: string, fileTime: number, known?: KnownMeta): Promise<Photo> {
-  const [exif, img] = await Promise.all([known ? Promise.resolve(known) : readExif(blob), decode(blob)])
+  const [exif, { img, source }] = await Promise.all([known ? Promise.resolve(known) : readExif(blob), decodeAny(blob)])
   const scale = Math.min(1, THUMB_EDGE / Math.max(img.w, img.h))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(img.w * scale))
@@ -40,7 +61,7 @@ export async function photoFromBlob(blob: Blob, name: string, fileTime: number, 
   return {
     id: 'p' + nextId++,
     name,
-    url: URL.createObjectURL(blob),
+    url: URL.createObjectURL(source),
     thumb: canvas.toDataURL('image/jpeg', 0.72),
     width: img.w,
     height: img.h,
@@ -67,7 +88,10 @@ export async function ingestFiles(files: File[], onProgress: (done: number, tota
   let done = 0
   let cursor = 0
   onProgress(0, list.length)
-  // a few at a time keeps memory flat on phones
+  // a few at a time keeps memory flat on phones; phones short on memory or
+  // cores decode two at a time, since each full photo is tens of MB decoded
+  const nav = navigator as Navigator & { deviceMemory?: number }
+  const lean = (nav.deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4
   const worker = async () => {
     while (cursor < list.length) {
       const file = list[cursor++]
@@ -79,7 +103,7 @@ export async function ingestFiles(files: File[], onProgress: (done: number, tota
       onProgress(++done, list.length)
     }
   }
-  await Promise.all([worker(), worker(), worker()])
+  await Promise.all(lean ? [worker(), worker()] : [worker(), worker(), worker()])
   photos.sort((a, b) => a.takenAt - b.takenAt)
   return { photos, skippedVideos, skippedOther }
 }

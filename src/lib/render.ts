@@ -172,6 +172,14 @@ export async function shareOrDownload(files: Array<{ blob: Blob; name: string }>
   return 'downloaded'
 }
 
+/** An audio context made and resumed inside a tap, before any await, so every browser lets it play. */
+export function unlockAudio(): AudioContext | null {
+  if (typeof AudioContext === 'undefined') return null
+  const ac = new AudioContext()
+  void ac.resume()
+  return ac
+}
+
 const FADE_MS = 320
 
 /** One photo of a reel shot, loaded and framed for its box. */
@@ -247,8 +255,8 @@ export function reelMime(withAudio = false): { mime: string; ext: string } | nul
 
 /**
  * Records the reel in real time from a canvas, with `audio` mixed in when given.
- * A 26 second reel takes 26 seconds. Call it straight from a tap, so the
- * browser lets the audio start.
+ * A 26 second reel takes 26 seconds. Safari only lets audio start from a
+ * tap, so make `audioContext` with unlockAudio() before the first await.
  */
 export async function recordReel(
   shots: Array<Array<{ url: string; framing: Framing }>>,
@@ -256,9 +264,9 @@ export async function recordReel(
   title: string,
   audio: Promise<AudioBuffer | null>,
   onProgress: (p: number) => void,
+  audioContext?: AudioContext | null,
 ): Promise<{ blob: Blob; ext: string }> {
-  // made before any await, while the tap still counts as a user gesture
-  const ac = typeof AudioContext !== 'undefined' ? new AudioContext() : null
+  const ac = audioContext ?? (typeof AudioContext !== 'undefined' ? new AudioContext() : null)
   try {
     const buffer = await audio
     const type = reelMime(!!buffer)
