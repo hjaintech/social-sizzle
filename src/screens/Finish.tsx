@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Format, Moment, Photo } from '../types'
-import { hashtags, storyWords, usedDetails, writeCaption } from '../lib/caption'
+import { hashtags, usedDetails, writeCaption } from '../lib/caption'
 import { download, loadImage, recordReel, recordStoryClip, reelPlan, renderStill, toJpeg, unlockAudio, type ReelPlan } from '../lib/render'
 import { frame } from '../lib/frame'
 import { drawCollage, layoutCollage, layoutPost, postPicks } from '../lib/collage'
@@ -79,7 +79,6 @@ export default function Finish(props: {
   }, [generated, words])
 
   const tags = hashtags(moment)
-  const storyText = storyWords(moment)
 
   // a new voice asks again. A story has no caption, and its stickers were
   // already written from the photos when the chapters were named
@@ -88,7 +87,8 @@ export default function Finish(props: {
     if (!useAI || format === 'story') return
     const run = new AbortController()
     setAiState({ working: true, error: '' })
-    const linePhotos = format === 'reel' ? reel.slice(1).map((s) => s.map(photo)) : []
+    // only the post caption is written: nothing goes on the shots
+    const linePhotos: Photo[][] = []
     writeWordsWithAI(moment, moment.voice, { caption: true, forCaption: (format === 'carousel' ? edit.slides : shots).map(photo), forLines: linePhotos }, run.signal).then(
       (w) => {
         if (run.signal.aborted) return
@@ -106,7 +106,6 @@ export default function Finish(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [useAI, voiceKey, aiRound])
 
-  const reelLines = format === 'reel' ? (words?.lines ?? []) : []
   const url = (id: string) => byId.get(id)!.url
   const photo = (id: string) => byId.get(id)!
   const tall = (id: string) => frame(photo(id), 9 / 16, { allowFit: true })
@@ -136,11 +135,10 @@ export default function Finish(props: {
             return shotLayout(s, byId).map((t) => ({ url: url(t.id), framing: t.framing, rect: t.rect, clip: photo(t.id).clip }))
           }),
           tl,
-          props.title,
+          '',
           audioFor(edit.music, tl.total),
           setBusy,
           ac,
-          reelLines,
         )
         files = [{ blob: out.blob, name: `reel.${out.ext}` }]
         setWebm(!out.instagramReady)
@@ -154,7 +152,8 @@ export default function Finish(props: {
         const canVideo = (await reelPlan(!!song)) !== null
         for (let i = 0; i < n; i++) {
           const f = props.frames[i]
-          const overlay = { ...(i === 0 ? { title: storyText.title } : { sticker: f.sticker }), credit: i === n - 1 && song ? credit : undefined }
+          // nothing is drawn on the frames (Harshit's call): the credit goes with the share instead
+          const overlay = {}
           const clip = photo(f.photoId).clip
           const part = song ? sliceAudio(song, starts[i], lens[i]) : null
           const progress = (p: number) => setBusy((i + p) / n)
@@ -194,7 +193,7 @@ export default function Finish(props: {
           const canvas = document.createElement('canvas')
           canvas.width = collage.slideW
           canvas.height = collage.slideH
-          drawCollage(canvas.getContext('2d')!, collage, imgs, { title: props.title, fromX: i * collage.slideW, width: collage.slideW })
+          drawCollage(canvas.getContext('2d')!, collage, imgs, { title: '', fromX: i * collage.slideW, width: collage.slideW })
           files.push({ blob: await toJpeg(canvas), name: `slide-${i + 1}.jpg` })
           setBusy((i + 1) / collage.slides)
         }
@@ -229,16 +228,6 @@ export default function Finish(props: {
     void build()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  // stickers named from the photos can land after this screen opens: make the frames again
-  const stickerKey = format === 'story' ? props.frames.map((f) => f.sticker).join('|') : ''
-  const firstStickers = useRef(stickerKey)
-  useEffect(() => {
-    if (stickerKey === firstStickers.current) return
-    firstStickers.current = stickerKey
-    void build()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stickerKey])
 
   // new words on the frames mean new files: stills are made again, a reel waits for a new tap
   // compared by value, not by a first-run flag: dev mode runs every effect twice
@@ -396,11 +385,10 @@ export default function Finish(props: {
       <section className="row" style={{ gap: 12 }}>
         <div className="phone" style={{ flex: 'none', width: m.w, height: m.h, alignSelf: 'auto' }}>
           {format === 'carousel' || format === 'post' ? (
-            <CollageView collage={format === 'post' ? post : collage} byId={byId} title={format === 'post' ? '' : props.title} height={m.h - 5} slide={0} />
+            <CollageView collage={format === 'post' ? post : collage} byId={byId} title="" height={m.h - 5} slide={0} />
           ) : (
             cover && <Framed photo={cover} aspect={9 / 16} allowFit alt={`${format} cover`} />
           )}
-          {(format === 'reel' || format === 'story') && <span className="band" style={{ fontSize: 10, padding: 4 }}>{props.title}</span>}
         </div>
         <div className="grow stack" style={{ gap: 8 }}>
           <div>
@@ -432,30 +420,19 @@ export default function Finish(props: {
       {error && <div className="error">{error}</div>}
 
       {format === 'story' ? (
-        <section className="card">
-          <h2>Words on the frames</h2>
-          <div>
-            <div className="kv">
-              <span className="eyebrow">Title frame</span>
-              <b>{storyText.title}</b>
-            </div>
-            <div className="kv">
-              <span className="eyebrow">Stickers</span>
-              {props.naming ? <AiWait>Writing a sticker for each photo...</AiWait> : <b>{props.frames.slice(1).map((f) => f.sticker).filter(Boolean).join(' · ') || 'None'}</b>}
-            </div>
-          </div>
-          <Built details={details} />
-        </section>
+        credit && (
+          <section className="card">
+            <p className="eyebrow">Music credit</p>
+            <div className="small">{credit}</div>
+            <button className="btn" onClick={() => void navigator.clipboard?.writeText(credit).then(flashCopied, () => {})}>
+              {copied ? 'Copied' : 'Copy credit'}
+            </button>
+          </section>
+        )
       ) : (
         <section className="card">
           <textarea className={`input${aiState.working && !words ? ' ai-busy' : ''}`} aria-label="Caption" aria-busy={aiState.working} value={caption} onChange={(e) => setCaption(e.target.value)} />
-          <AiWrite {...aiProps} what={format === 'reel' ? 'caption and shot lines' : 'caption'} />
-          {format === 'reel' && reelLines.some(Boolean) && (
-            <div className="kv">
-              <span className="eyebrow">Lines on the shots</span>
-              <b>{reelLines.filter(Boolean).join(' · ')}</b>
-            </div>
-          )}
+          <AiWrite {...aiProps} what="caption" />
           <button className={`btn${copied ? '' : ' butter'}`} style={copied ? { background: 'var(--lime)' } : undefined} onClick={() => void copy()}>
             {copied ? 'Copied' : 'Copy caption'}
           </button>

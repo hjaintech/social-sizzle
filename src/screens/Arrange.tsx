@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Format, Moment, Photo } from '../types'
-import { drawFramed, drawOverlay, drawReel, loadImage, loadPieces, stopClips } from '../lib/render'
+import { drawFramed, drawReel, loadImage, loadPieces, stopClips } from '../lib/render'
 import { frame } from '../lib/frame'
 import { layoutCollage, layoutPost, postPicks } from '../lib/collage'
 import { clock } from '../lib/story'
@@ -57,7 +57,7 @@ export default function Arrange(props: {
           return shotLayout(s, byId).map((t) => ({ url: byId.get(t.id)!.url, framing: t.framing, rect: t.rect, clip: byId.get(t.id)!.clip }))
         }),
       ).then((pieces): Painter => {
-        const paint: Painter = (ctx, t, w, h, playing) => drawReel(ctx, pieces, tl, t, w, h, props.title, [], playing)
+        const paint: Painter = (ctx, t, w, h, playing) => drawReel(ctx, pieces, tl, t, w, h, '', [], playing)
         paint.stop = () => stopClips(pieces)
         return paint
       }),
@@ -69,7 +69,6 @@ export default function Arrange(props: {
         const i = Math.min(imgs.length - 1, Math.floor(t / STORY_FRAME_MS))
         const f = props.frames[i]
         drawFramed(ctx, imgs[i], frame(byId.get(f.photoId)!, 9 / 16, { allowFit: true }), 0, 0, w, h)
-        drawOverlay(ctx, w, h, i === 0 ? { title: props.title } : { sticker: f.sticker })
       }),
     [props.frames, byId, props.title],
   )
@@ -183,7 +182,7 @@ export default function Arrange(props: {
         <MotionPreview
           total={storyMs}
           paint={storyPaint}
-          paintKey={props.frames.map((f) => f.photoId + f.sticker).join('|') + props.title}
+          paintKey={props.frames.map((f) => f.photoId).join('|')}
           music={edit.music}
           sound={sound}
           onSound={setSound}
@@ -196,7 +195,6 @@ export default function Arrange(props: {
               <div className="box">
                 {byId.get(f.photoId) && <Framed photo={byId.get(f.photoId)!} aspect={9 / 16} allowFit />}
                 {byId.get(f.photoId)?.clip && <ClipMark seconds={byId.get(f.photoId)!.clip!.length} />}
-                {(i === 0 ? props.title : f.sticker) && <span className="sticker">{i === 0 ? props.title : f.sticker}</span>}
               </div>
               <figcaption>{f.label}</figcaption>
             </figure>
@@ -218,7 +216,7 @@ export default function Arrange(props: {
     body = (
       <>
         <div className="strip">
-          <CollageView collage={collage} byId={byId} title={props.title} height={previewH} cuts />
+          <CollageView collage={collage} byId={byId} title="" height={previewH} cuts />
           <div className="strip-labels">
             {Array.from({ length: collage.slides }, (_, i) => (
               <span key={i} style={{ width: slideW }}>

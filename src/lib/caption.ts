@@ -4,15 +4,16 @@ import { areaName, dayCount, dayPart, momentTitle, numberWord, placeNames, whenT
 /**
  * Short captions are a casual one-liner, a mood rather than a recap of the
  * day. Harshit's call: never say who was there (no partner, friends, family),
- * so nothing in the caption points at a person. {place} lines are used only
- * when the set has a place.
+ * so nothing in the caption points at a person. Each ends with an emoji or
+ * two (Harshit asked for them; captions are the user's post, not app UI).
+ * {place} lines are used only when the set has a place.
  */
 const SHORT_LINES: Record<string, string[]> = {
-  trip: ['{place}, you were worth it.', 'Out of office, clearly.', 'Collecting views, not things.', 'Would go back tomorrow.', 'Camera roll: full. Heart: also full.'],
-  meal: ['Ate well. No notes.', 'Good food, good mood.', '{place} fed me well.', 'Calories do not count today.', 'Worth every bite.'],
-  event: ['Glad I showed up.', 'Worth leaving the house for.', '{place}, good call.', 'Came, saw, took too many photos.'],
-  party: ['Still recovering.', 'Ten out of ten, would do again.', 'Good night, no regrets.', 'Some nights just work.'],
-  everyday: ['Just a good day.', 'Small things, good day.', 'Saving this one for later.', 'Nothing special. Everything nice.'],
+  trip: ['{place}, you were worth it. ✈️🌄', 'Out of office, clearly. 🌴😎', 'Collecting views, not things. 📸✨', 'Would go back tomorrow. 🧳💛', 'Camera roll: full. Heart: also full. 📷❤️'],
+  meal: ['Ate well. No notes. 🍽️😋', 'Good food, good mood. 🍜✨', '{place} fed me well. 🤤', 'Calories do not count today. 🍰', 'Worth every bite. 😋🔥'],
+  event: ['Glad I showed up. 🙌', 'Worth leaving the house for. ✨', '{place}, good call. 👌', 'Came, saw, took too many photos. 📸😅'],
+  party: ['Still recovering. 🥳😴', 'Ten out of ten, would do again. 🎉', 'Good night, no regrets. 🌙✨', 'Some nights just work. 🪩💃'],
+  everyday: ['Just a good day. ☀️', 'Small things, good day. 🌿✨', 'Saving this one for later. 📌', 'Nothing special. Everything nice. 🙂'],
 }
 
 /** One casual line for the set, picked by its start time so it stays put. */

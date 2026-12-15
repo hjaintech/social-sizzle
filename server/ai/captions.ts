@@ -30,7 +30,8 @@ const SYSTEM = `You write words for an Instagram post made from someone's own ph
 Hard rules:
 - Use only the details given and what is plainly visible in the photos. Never invent names of people, dishes, venues, events, cities or anything else that was not given or is not clearly readable in a photo.
 - Places are given only as tokens such as {PLACE1} or {AREA}. To mention a place, write its token exactly, with the braces. Never write a place name yourself and never make up a token.
-- No emoji. No hashtags (they are added separately). No quotation marks around the whole text.
+- No hashtags (they are added separately). No quotation marks around the whole text.
+- The caption ends with one to three emoji that fit the mood. Lines never use emoji.
 - Do not describe people's bodies or looks.
 - Write as the person posting. Never talk about the photos, the details or this request (no "in these photos", no remarks that something does not match). If a detail does not fit the photos, leave it out.
 - Never mention who was there or any relationship: no partner, friends, family, team, colleagues, crew, "we" or "us". Nothing that points at a person.
