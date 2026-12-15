@@ -18,8 +18,8 @@ const Pencil = () => (
  *
  * The What row always opens on a first guess, never a blank question: the
  * on-device guess from time and place, replaced by an AI guess from the
- * photos themselves when the user has added an API key. One tap changes it.
- * With a key, the AI also pre-fills who, the best part and (when the photos
+ * photos themselves when AI is on for this app. One tap changes it.
+ * With AI on, it also pre-fills who, the best part and (when the photos
  * carry no location) a venue it can read in them. Each is marked as a guess
  * until the user touches it.
  */
@@ -30,11 +30,10 @@ export default function Details(props: {
   kindBy: KindBy
   ai: AiGuessState
   aiFilled: Set<AiField>
-  hasKey: boolean
+  aiOn: boolean
   onChange: (m: Moment) => void
   onPickKind: (k: Kind) => void
   onAskAI: () => void
-  onKey: (key: string) => void
   onNext: () => void
   onBack: () => void
   onHome: () => void
@@ -46,8 +45,6 @@ export default function Details(props: {
   const [editWhere, setEditWhere] = useState(noPlace)
   const [typedPlace, setTypedPlace] = useState(noPlace ? where.main : '')
   const [otherOpen, setOtherOpen] = useState(false)
-  const [keyOpen, setKeyOpen] = useState(false)
-  const [typedKey, setTypedKey] = useState('')
   const { kindBy, ai } = props
   const q = questionsFor(m)
   const otherHighlight = otherOpen || (!!m.highlight && !q.highlights.includes(m.highlight))
@@ -136,51 +133,9 @@ export default function Details(props: {
                 AI guess did not work: {ai.error}
               </p>
             )}
-            {props.hasKey ? (
-              <div className="row wrap" style={{ gap: 6 }}>
-                <button className="link" onClick={props.onAskAI} disabled={ai.status === 'working'}>
-                  {ai.status === 'working' ? 'Looking at your photos...' : 'Guess again from the photos'}
-                </button>
-                <button className="link" onClick={() => props.onKey('')}>
-                  Remove AI key
-                </button>
-              </div>
-            ) : keyOpen ? (
-              <form
-                className="stack"
-                style={{ gap: 6 }}
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (typedKey.trim()) props.onKey(typedKey.trim())
-                  setTypedKey('')
-                  setKeyOpen(false)
-                }}
-              >
-                <input
-                  className="input"
-                  type="password"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-label="Anthropic API key"
-                  placeholder="Anthropic API key"
-                  value={typedKey}
-                  onChange={(e) => setTypedKey(e.target.value)}
-                />
-                <p className="small" style={{ margin: 0 }}>
-                  With a key, up to 8 small previews of these photos are sent to Anthropic to guess what this was, who was there and the best part. No locations or full-size photos are sent. The key is kept in this browser only.
-                </p>
-                <div className="row" style={{ gap: 6 }}>
-                  <button className="link" type="submit" disabled={!typedKey.trim()}>
-                    Save key and guess
-                  </button>
-                  <button className="link" type="button" onClick={() => setKeyOpen(false)}>
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <button className="link" style={{ alignSelf: 'flex-start' }} onClick={() => setKeyOpen(true)}>
-                Get a sharper guess with AI
+            {props.aiOn && (
+              <button className="link" style={{ alignSelf: 'flex-start' }} onClick={props.onAskAI} disabled={ai.status === 'working'}>
+                {ai.status === 'working' ? 'Looking at your photos...' : 'Guess again from the photos'}
               </button>
             )}
           </div>
@@ -215,7 +170,7 @@ export default function Details(props: {
         </div>
       </section>
 
-      <p className="eyebrow">{props.hasKey ? '3 quick questions' : "3 things photos can't tell me"}</p>
+      <p className="eyebrow">{props.aiOn ? '3 quick questions' : "3 things photos can't tell me"}</p>
 
       <div className="stack" role="group" aria-label={q.whoQ} style={{ gap: 6 }}>
         <b>

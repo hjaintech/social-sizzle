@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Chapter, Curation, Format, Kind, Moment, Photo, Turn, TurnBy } from './types'
-import { aiErrorText, guessDetailsWithAI, saveKey, savedKey } from './ai/detailsGuess'
+import { aiEnabled, aiErrorText } from './ai/client'
+import { guessDetailsWithAI } from './ai/detailsGuess'
 import { checkUprightWithAI } from './ai/upright'
 import { turnOf, turnPhoto } from './lib/ingest'
 import { curate } from './lib/curate'
@@ -59,7 +60,11 @@ export default function App() {
   const [edit, setEdit] = useState<Edit | null>(null)
   const [kindBy, setKindBy] = useState<KindBy>('photos')
   const kindByRef = useRef<KindBy>('photos')
-  const [aiKey, setAiKey] = useState(savedKey)
+  /** whether the server has an AI key; AI features run on their own when it does */
+  const [aiOn, setAiOn] = useState(false)
+  useEffect(() => {
+    void aiEnabled().then(setAiOn)
+  }, [])
   const [ai, setAi] = useState<AiGuessState>(AI_IDLE)
   const aiRun = useRef<AbortController | null>(null)
   /** answers currently showing the AI's guess */
@@ -93,16 +98,16 @@ export default function App() {
     })
   }
 
-  // with the user's key saved, new photos get the AI check for sideways shots
+  // with AI on for this app, new photos get the AI check for sideways shots
   useEffect(() => {
-    if (!aiKey) return
+    if (!aiOn) return
     const todo = photos.filter((p) => !uprightSeen.current.has(p.id) && p.upright?.by !== 'you')
     if (!todo.length) return
     todo.forEach((p) => uprightSeen.current.add(p.id))
     uprightRun.current ??= new AbortController()
     const run = uprightRun.current
     setUpright((u) => ({ working: u.working + 1, error: '' }))
-    checkUprightWithAI(todo, aiKey, run.signal)
+    checkUprightWithAI(todo, run.signal)
       .then((turns) => {
         if (run.signal.aborted) return
         for (const [id, q] of turns) {
@@ -116,7 +121,7 @@ export default function App() {
         setUpright((u) => ({ working: u.working - 1, error: aiErrorText(e) }))
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [photos, aiKey])
+  }, [photos, aiOn])
 
   function settleKind(by: KindBy) {
     kindByRef.current = by
@@ -148,13 +153,21 @@ export default function App() {
    * the user gave, except the kind when they press "guess again" (force).
    * A place is only filled when the photos carried no location the app could name.
    */
-  function askAI(kept: Photo[], key: string, found: Moment, force = false) {
+  function askAI(kept: Photo[], found: Moment, force = false) {
     aiRun.current?.abort()
-    if (!key || !kept.length) return setAi(AI_IDLE)
+    setAi(AI_IDLE)
+    if (!kept.length) return
     const run = new AbortController()
     aiRun.current = run
+    void aiEnabled().then((on) => {
+      setAiOn(on)
+      if (on && !run.signal.aborted) runAI(kept, found, force, run)
+    })
+  }
+
+  function runAI(kept: Photo[], found: Moment, force: boolean, run: AbortController) {
     setAi({ status: 'working', reason: '', error: '' })
-    guessDetailsWithAI(kept, key, run.signal).then(
+    guessDetailsWithAI(kept, run.signal).then(
       (g) => {
         if (run.signal.aborted) return
         setAi({ status: 'done', reason: g.reason, error: '' })
@@ -272,7 +285,7 @@ export default function App() {
     if (moment && touched.current.has('place') && !found.places.some((p) => p.name)) next.places = moment.places
     setMoment(next)
     momentRef.current = next
-    askAI(kept, aiKey, found)
+    askAI(kept, found)
     setStep('details')
   }
 
@@ -323,25 +336,14 @@ export default function App() {
         kept={kept.length}
         kindBy={kindBy}
         ai={ai}
-        hasKey={!!aiKey}
+        aiOn={aiOn}
         aiFilled={aiFilled}
         onChange={changeMoment}
         onPickKind={(kind: Kind) => {
           settleKind('you')
           changeMoment({ ...moment, kind, highlight: moment.kind === kind ? moment.highlight : '' })
         }}
-        onAskAI={() => askAI(kept, aiKey, detected, true)}
-        onKey={(key) => {
-          saveKey(key)
-          setAiKey(key)
-          if (key) {
-            askAI(kept, key, detected)
-          } else {
-            aiRun.current?.abort()
-            setAi(AI_IDLE)
-            setAiFilled(new Set())
-          }
-        }}
+        onAskAI={() => askAI(kept, detected, true)}
         onNext={toChoose}
         onBack={back}
         onHome={home}

@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { APP_NAME } from './src/brand'
+import { aiServer } from './server/ai'
 
 /**
  * Phone install: a web manifest and the head tags that go with it, built from
@@ -48,6 +49,6 @@ function installable(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), installable()],
+  plugins: [react(), installable(), aiServer()],
   server: { port: 5183 },
 })
