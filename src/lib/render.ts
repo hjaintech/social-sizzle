@@ -231,7 +231,7 @@ function drawShot(ctx: CanvasRenderingContext2D, shot: ReelPiece[], index: numbe
 }
 
 /** Draws the reel at time `t`: each shot moves slowly, with a short dissolve between shots. */
-export function drawReel(ctx: CanvasRenderingContext2D, shots: ReelPiece[][], tl: Timeline, t: number, w: number, h: number, title: string, playing = true) {
+export function drawReel(ctx: CanvasRenderingContext2D, shots: ReelPiece[][], tl: Timeline, t: number, w: number, h: number, title: string, lines: string[] = [], playing = true) {
   ctx.fillStyle = INK
   ctx.fillRect(0, 0, w, h)
   if (!shots.length) return
@@ -254,6 +254,11 @@ export function drawReel(ctx: CanvasRenderingContext2D, shots: ReelPiece[][], tl
   if (i === 0 && title) {
     ctx.globalAlpha = Math.max(0, Math.min(1, (length - time) / 400))
     drawOverlay(ctx, w, h, { title })
+    ctx.globalAlpha = 1
+  } else if (lines[i]) {
+    // the shot's own line: in after the dissolve, out before the next one
+    ctx.globalAlpha = Math.max(0, Math.min(1, (time - start - 150) / 250, (left - 150) / 250))
+    drawOverlay(ctx, w, h, { sticker: lines[i] })
     ctx.globalAlpha = 1
   }
 }
@@ -307,6 +312,7 @@ export async function recordReel(
   audio: Promise<AudioBuffer | null>,
   onProgress: (p: number) => void,
   audioContext?: AudioContext | null,
+  lines: string[] = [],
 ): Promise<ReelFile> {
   if (await canEncodeMp4()) {
     try {
@@ -323,7 +329,7 @@ export async function recordReel(
         tl.total,
         async (t) => {
           await stepClips(pieces, tl, t, frames)
-          drawReel(ctx, pieces, tl, t, REEL_W, REEL_H, title, false)
+          drawReel(ctx, pieces, tl, t, REEL_W, REEL_H, title, lines, false)
         },
         buffer,
         onProgress,
@@ -339,7 +345,7 @@ export async function recordReel(
       onProgress(0)
     }
   }
-  return recordLive(shots, tl, title, audio, onProgress, audioContext)
+  return recordLive(shots, tl, title, audio, onProgress, audioContext, lines)
 }
 
 /** Loads every shot's photos, and the video of each clip shot. A clip this browser will not play falls back to its still. */
@@ -397,6 +403,7 @@ async function recordLive(
   audio: Promise<AudioBuffer | null>,
   onProgress: (p: number) => void,
   audioContext?: AudioContext | null,
+  lines: string[] = [],
 ): Promise<ReelFile> {
   const ac = audioContext ?? (typeof AudioContext !== 'undefined' ? new AudioContext() : null)
   try {
@@ -423,7 +430,7 @@ async function recordLive(
     const chunks: Blob[] = []
     recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data)
     const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
-    drawReel(ctx, pieces, tl, 0, canvas.width, canvas.height, title)
+    drawReel(ctx, pieces, tl, 0, canvas.width, canvas.height, title, lines)
     recorder.start(250)
     source?.start()
     const t0 = performance.now()
@@ -431,7 +438,7 @@ async function recordLive(
       // setTimeout, not requestAnimationFrame: the recording must keep going in a background tab
       const tick = () => {
         const t = performance.now() - t0
-        drawReel(ctx, pieces, tl, t, canvas.width, canvas.height, title)
+        drawReel(ctx, pieces, tl, t, canvas.width, canvas.height, title, lines)
         onProgress(Math.min(1, t / tl.total))
         if (t >= tl.total) resolve()
         else setTimeout(tick, 1000 / 30)

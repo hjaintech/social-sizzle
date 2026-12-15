@@ -7,6 +7,14 @@ const NEAR_MS = 10 * 60 * 1000
 /** This close and they are the same picture whenever they were taken. */
 const SAME_BITS = 4
 
+/** Someone in the shot has their eyes shut. */
+const blinked = (p: Photo) => (p.f.eyes?.closed ?? 0) > 0
+/** Everyone who matters in the shot has their eyes shut. */
+const allBlinked = (p: Photo) => !!p.f.eyes && p.f.eyes.faces > 0 && p.f.eyes.closed === p.f.eyes.faces
+
+/** Why a lookalike that is not the kept take is set aside. */
+const lookalikeReason = (p: Photo): AsideReason => (blinked(p) ? 'eyes' : 'lookalike')
+
 function percentile(values: number[], p: number): number {
   if (!values.length) return 0
   const s = [...values].sort((a, b) => a - b)
@@ -15,8 +23,9 @@ function percentile(values: number[], p: number): number {
 
 /**
  * Picks the best shots from a dump:
- * 1. groups lookalikes and keeps the best of each group,
- * 2. sets aside blurry and very dark shots.
+ * 1. groups lookalikes and keeps the best of each group, preferring a take
+ *    where nobody's eyes are shut,
+ * 2. sets aside blurry and very dark shots, and shots where everyone blinked.
  * There is no cap on the count: every other photo is kept.
  * Nothing is deleted: every photo is either kept or set aside with a reason.
  */
@@ -56,15 +65,15 @@ export function curate(photos: Photo[]): Curation {
   const groups: LookGroup[] = []
   let candidates: Photo[] = []
   for (const group of members.values()) {
-    const ranked = [...group].sort((a, b) => score[b.id] - score[a.id])
+    const ranked = [...group].sort((a, b) => Number(blinked(a)) - Number(blinked(b)) || score[b.id] - score[a.id])
     if (ranked.length > 1) {
       groups.push({ id: 'g' + groups.length, ids: ranked.map((p) => p.id), keepId: ranked[0].id })
-      for (const p of ranked.slice(1)) aside[p.id] = 'lookalike'
+      for (const p of ranked.slice(1)) aside[p.id] = lookalikeReason(p)
     }
     candidates.push(ranked[0])
   }
 
-  // blurry or dark, judged against the rest of the set
+  // blurry, dark or everyone blinked, judged against the rest of the set
   const sharpMedian = new Map([false, true].map((clip) => [clip, percentile(candidates.filter((p) => !!p.clip === clip).map((p) => p.f.sharpness), 0.5)]))
   const clipCount = candidates.filter((p) => p.clip).length
   const flagged = new Map<string, AsideReason>()
@@ -73,6 +82,8 @@ export function curate(photos: Photo[]): Curation {
     if (p.f.brightness < 0.1) flagged.set(p.id, 'dark')
     // with only a clip or two there is nothing fair to compare against
     else if (median > 0 && (!p.clip || clipCount >= 3) && p.f.sharpness < median * 0.18) flagged.set(p.id, 'blurry')
+    // a clip runs a few seconds: one blink in its still does not sink it
+    else if (!p.clip && allBlinked(p)) flagged.set(p.id, 'eyes')
   }
   // never flag the whole set away
   if (flagged.size < candidates.length) {
@@ -90,7 +101,8 @@ export function swapKeep(c: Curation, photos: Photo[], groupId: string, photoId:
   if (!group || group.keepId === photoId || !group.ids.includes(photoId)) return c
   const aside = { ...c.aside }
   const wasKept = c.keptIds.includes(group.keepId)
-  aside[group.keepId] = 'lookalike'
+  const old = photos.find((p) => p.id === group.keepId)
+  aside[group.keepId] = old ? lookalikeReason(old) : 'lookalike'
   delete aside[photoId]
   const kept = wasKept ? c.keptIds.map((id) => (id === group.keepId ? photoId : id)) : [...c.keptIds, photoId]
   return {
@@ -118,18 +130,20 @@ function sortByTime(ids: string[], photos: Photo[]): string[] {
   return [...ids].sort((a, b) => (t.get(a) ?? 0) - (t.get(b) ?? 0))
 }
 
-export function asideCounts(c: Curation): { lookalike: number; soft: number; dropped: number } {
+export function asideCounts(c: Curation): { lookalike: number; soft: number; eyes: number; dropped: number } {
   const values = Object.values(c.aside)
   return {
     lookalike: values.filter((r) => r === 'lookalike').length,
+    eyes: values.filter((r) => r === 'eyes').length,
     soft: values.filter((r) => r === 'blurry' || r === 'dark').length,
     dropped: values.filter((r) => r === 'dropped').length,
   }
 }
 
-/** For a photo set aside as a lookalike: the similar photo that is kept, if any. */
+/** For a photo set aside as a lookalike (or a lookalike with eyes shut): the similar photo that is kept, if any. */
 export function similarKept(c: Curation, photoId: string): string | undefined {
-  if (c.aside[photoId] !== 'lookalike') return undefined
+  const reason = c.aside[photoId]
+  if (reason !== 'lookalike' && reason !== 'eyes') return undefined
   const keepId = c.groups.find((g) => g.ids.includes(photoId))?.keepId
-  return keepId && c.keptIds.includes(keepId) ? keepId : undefined
+  return keepId && keepId !== photoId && c.keptIds.includes(keepId) ? keepId : undefined
 }

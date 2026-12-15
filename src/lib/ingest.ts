@@ -1,6 +1,7 @@
 import type { GeoPoint, Photo, Turn, TurnBy } from '../types'
 import { measure } from './analyze'
 import { isHeif, readExif, type ExifInfo } from './exif'
+import { checkEyes, EYES_EDGE, SKIN_MIN, skinShare } from './eyes'
 import { heicToJpeg } from './heic'
 import { clipFromFile, isVideo } from './video'
 import { drawTurned, isStraight, orientationHonored, STRAIGHT, tiltFix, turnedSize, type Decoded } from './upright'
@@ -93,13 +94,21 @@ async function build(blob: Blob, img: Decoded, turn: Turn, by: TurnBy, meta: Met
     url = URL.createObjectURL(await new Promise<Blob>((resolve, reject) => full.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not turn photo'))), 'image/jpeg', 0.92)))
     full.width = full.height = 0
   }
+  const f = measure(thumb, thumb.width, thumb.height)
+  // closed eyes: the face model needs more pixels than the thumbnail, and runs only for photos with people in them
+  const px = thumb.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, thumb.width, thumb.height).data
+  if (skinShare(px) >= SKIN_MIN) {
+    const view = drawTurned(img.src, img.w, img.h, turn, EYES_EDGE)
+    f.eyes = await checkEyes(view)
+    view.width = view.height = 0
+  }
   return {
     ...meta,
     url,
     thumb: thumb.toDataURL('image/jpeg', 0.72),
     width: size.w,
     height: size.h,
-    f: measure(thumb, thumb.width, thumb.height),
+    f,
     // a user's choice is kept even when it is "as shot", so no later check overrides it
     upright: straight && by !== 'you' ? undefined : { turn, by, original: source },
   }

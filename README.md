@@ -23,6 +23,10 @@ Open http://localhost:5183. No photos handy? The first screen has three sample s
 
 Screens 1 to 3 are shared. The format chosen on screen 4 decides what screens 5 and 6 show.
 
+## AI setup
+
+Copy `.env.example` to `.env.local` and set `ANTHROPIC_API_KEY`. The dev server picks it up on its own. Every visitor then gets the AI features, with no key to enter.
+
 ## How it is built
 
 - `src/types.ts`: the data model. The central type is `Moment` (kind, name, places, time span, who, highlight, voice). It is deliberately generic: a trip, a meal and an event are the same shape with different values.
@@ -36,7 +40,8 @@ Screens 1 to 3 are shared. The format chosen on screen 4 decides what screens 5 
   - `caption.ts` writes captions from the moment's fields only. It never invents a detail.
   - `render.ts` exports stills and records the reel.
   - `sample.ts` draws the sample sets.
-- `src/ai/detailsGuess.ts`: the optional AI first guess for the details screen (kind, a venue readable in the photos, who, best part), using Claude Sonnet 5.5. Each answer is marked as a guess and never overrides one the user gave. Off until the user adds their own Anthropic API key on the details screen; then it sends up to 8 small previews (no location, no full-size photos) and the time span to Anthropic. The key is stored in the browser's localStorage. This is the only code that sends anything about the photos off the device.
+- `server/ai/`: the app-wide AI, run by the same server that serves the app (a Vite plugin, for both `npm run dev` and `npm run preview`). The Anthropic key is read from `ANTHROPIC_API_KEY` in `.env.local` and never reaches the browser. Each AI feature is one route with a fixed prompt (`details.ts` uses Claude Sonnet 5.5), so the endpoint cannot be used for anything else; each visitor gets 60 AI requests an hour. To add a feature, add a route to `ROUTES` in `server/ai/index.ts` and call it from the browser with `callAI` in `src/ai/client.ts`.
+- `src/ai/`: the browser side. `client.ts` asks whether AI is on and calls a route. `detailsGuess.ts` sends up to 8 small previews (no location, no full-size photos) and the time span, and pre-fills the details screen. Each answer is marked as a guess and never overrides one the user gave. Without a key the app works as before, with the on-device first guess.
 - `src/screens/`: one file per screen.
 - `src/brand.ts`: the app's name, in one place.
 
@@ -45,7 +50,7 @@ Screens 1 to 3 are shared. The format chosen on screen 4 decides what screens 5 
 - Photos only. Video clips are counted and left out.
 - Capture time and GPS are read from JPEG files. Other formats fall back to the file's date and no location.
 - Place names stop at towns: a photo in the open countryside, far from any town in the list, is left unnamed and the app asks. Outside India, towns under 15,000 people are not listed.
-- Without an AI key, the kind is a first guess from the clock and the map (several places or days: trip; a short stretch at a mealtime: meal; late and long: party; a few hours or more: event; else everyday). It is shown as a guess and changes in one tap. With a key, the guess comes from the photos themselves.
+- Without an AI key, the kind is a first guess from the clock and the map (several places or days: trip; a short stretch at a mealtime: meal; late and long: party; a few hours or more: event; else everyday). It is shown as a guess and changes in one tap. With AI on (a key on the server), the guess comes from the photos themselves.
 - No face detection, so closed eyes are not caught.
 - The reel records in real time and has no audio.
 - Captions come from templates. The only AI in the app is the optional details guess.

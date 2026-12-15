@@ -5,20 +5,22 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "build:places": "node scripts/build-places.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
     "@mediabunny/aac-encoder": "^1.66.7",
+    "@mediapipe/tasks-vision": "^1.4.0",
     "libheif-js": "^1.23.7",
     "mediabunny": "^1.66.7",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",

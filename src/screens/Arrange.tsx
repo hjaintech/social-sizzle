@@ -330,7 +330,7 @@ function ReelPreview(props: { shots: Shot[]; byId: Map<string, Photo>; title: st
       const t0 = performance.now()
       const tick = () => {
         if (!alive) return
-        drawReel(ctx, shots, tl, playing ? (performance.now() - t0) % tl.total : 0, canvas.width, canvas.height, props.title, playing)
+        drawReel(ctx, shots, tl, playing ? (performance.now() - t0) % tl.total : 0, canvas.width, canvas.height, props.title, [], playing)
         if (playing) raf = requestAnimationFrame(tick)
       }
       tick()
