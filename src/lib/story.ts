@@ -1,0 +1,123 @@
+import type { Chapter, Curation, Moment, Photo, Plan } from '../types'
+import { dayCount, momentTitle } from './moment'
+
+const DAY = 24 * 60 * 60 * 1000
+
+const THIRDS: Record<string, [string, string, string]> = {
+  meal: ['Arriving', 'The table', 'Lingering'],
+  event: ['Getting started', 'In the thick of it', 'Wrapping up'],
+  party: ['Arrivals', 'Full swing', 'Last ones standing'],
+  default: ['First', 'Then', 'Last'],
+}
+
+function dayIndex(start: number, t: number): number {
+  const a = new Date(start)
+  const d0 = new Date(a.getFullYear(), a.getMonth(), a.getDate()).getTime()
+  return Math.floor((t - d0) / DAY) + 1
+}
+
+/**
+ * Turns kept photos into a story: the strongest shot opens, the runner-up
+ * closes, and everything between runs in order, split by place when there are
+ * several, by day when it spans days, else into three beats.
+ * Every format (reel, story, carousel, post) is cut from the same chapters.
+ */
+export function buildPlan(photos: Photo[], curation: Curation, moment: Moment): Plan {
+  const byId = new Map(photos.map((p) => [p.id, p]))
+  const kept = curation.keptIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p)
+  const ranked = [...kept].sort((a, b) => curation.score[b.id] - curation.score[a.id])
+  const hook = ranked[0]
+  const closer = kept.length >= 5 ? ranked[1] : undefined
+  const middle = kept.filter((p) => p !== hook && p !== closer)
+
+  const chapters: Chapter[] = []
+  const push = (title: string, tag: string, list: Photo[]) => {
+    if (list.length) chapters.push({ id: 'c' + chapters.length, title, tag, photoIds: list.map((p) => p.id) })
+  }
+  const title = momentTitle(moment)
+  if (hook) push('Hook', title, [hook])
+
+  const named = moment.places.filter((p) => p.name)
+  const multiDay = dayCount(moment) > 1
+  if (named.length >= 2) {
+    // photos without a location ride along with the place before them
+    const placeOf = new Map<string, number>()
+    moment.places.forEach((pl, i) => pl.photoIds.forEach((id) => placeOf.set(id, i)))
+    let current = 0
+    let run: Photo[] = []
+    let runPlace = -1
+    const flush = () => {
+      if (!run.length) return
+      const pl = moment.places[runPlace]
+      const d0 = dayIndex(moment.start, run[0].takenAt)
+      const d1 = dayIndex(moment.start, run[run.length - 1].takenAt)
+      const days = multiDay ? (d0 === d1 ? `Day ${d0}` : `Day ${d0}–${d1}`) + ' · ' : ''
+      push(days + (pl?.name || 'On the way'), pl?.name || 'On the way', run)
+      run = []
+    }
+    for (const p of middle) {
+      current = placeOf.get(p.id) ?? current
+      if (current !== runPlace) {
+        flush()
+        runPlace = current
+      }
+      run.push(p)
+    }
+    flush()
+  } else if (multiDay) {
+    const days = new Map<number, Photo[]>()
+    for (const p of middle) {
+      const d = dayIndex(moment.start, p.takenAt)
+      days.set(d, [...(days.get(d) ?? []), p])
+    }
+    for (const [d, list] of days) push(`Day ${d}`, named[0]?.name || `Day ${d}`, list)
+  } else {
+    const names = THIRDS[moment.kind ?? 'default'] ?? THIRDS.default
+    const parts = Math.min(3, middle.length)
+    for (let i = 0; i < parts; i++) {
+      const slice = middle.slice(Math.floor((i * middle.length) / parts), Math.floor(((i + 1) * middle.length) / parts))
+      push(parts === 1 ? names[1] : names[i], named[0]?.name || names[i], slice)
+    }
+  }
+  if (closer) push('Closer', 'Ask me', [closer])
+
+  const frames = framesOf(chapters, curation.score)
+
+  // carousel: cover, then the strongest one or two of each chapter, in order
+  const slides: string[] = []
+  const room = 10
+  const perChapter = Math.max(1, Math.floor((room - (closer ? 2 : 1)) / Math.max(1, chapters.length - (closer ? 2 : 1))))
+  for (const c of chapters) {
+    const top = new Set([...c.photoIds].sort((a, b) => curation.score[b] - curation.score[a]).slice(0, c.title === 'Hook' || c.title === 'Closer' ? 1 : perChapter))
+    for (const id of c.photoIds) if (top.has(id) && slides.length < room) slides.push(id)
+  }
+
+  return {
+    chapters,
+    shots: chapters.flatMap((c) => c.photoIds),
+    frames,
+    slides,
+    heroes: ranked.slice(0, 4).map((p) => p.id),
+    title,
+  }
+}
+
+/** One story frame per chapter: its strongest photo, with the chapter's tag as the sticker. */
+export function framesOf(chapters: Chapter[], score: Record<string, number>): Plan['frames'] {
+  return chapters.slice(0, 8).map((c, i) => ({
+    photoId: [...c.photoIds].sort((a, b) => score[b] - score[a])[0],
+    sticker: c.tag,
+    label: `${i + 1} · ${c.title}`,
+  }))
+}
+
+/** Reel timing: a steady beat, with a longer hold on the last shot. */
+export const SHOT_MS = 2000
+export const LAST_SHOT_MS = 3000
+export function reelMs(shots: number): number {
+  return shots ? (shots - 1) * SHOT_MS + LAST_SHOT_MS : 0
+}
+export function clock(ms: number): string {
+  const s = Math.round(ms / 1000)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}

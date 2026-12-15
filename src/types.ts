@@ -1,0 +1,105 @@
+/** What the photos are of. `null` means the app could not tell and asks. */
+export type Kind = 'trip' | 'meal' | 'event' | 'party' | 'everyday'
+export type Format = 'reel' | 'story' | 'carousel' | 'post'
+export type Voice = 'warm' | 'short' | 'guide'
+
+export interface GeoPoint {
+  lat: number
+  lon: number
+}
+
+/** Cheap per-photo measurements, all computed on-device at import. */
+export interface Features {
+  /** 64-bit difference hash, for spotting lookalikes */
+  hash: bigint
+  /** variance of the Laplacian: higher is crisper */
+  sharpness: number
+  /** mean luminance, 0 to 1 */
+  brightness: number
+  /** Hasler-Suesstrunk colorfulness, roughly 0 to 1 */
+  colorfulness: number
+}
+
+export interface Photo {
+  id: string
+  name: string
+  /** object URL of the full image */
+  url: string
+  /** small JPEG data URL for grids */
+  thumb: string
+  width: number
+  height: number
+  /** ms since epoch: capture time when the file carries one, else file time */
+  takenAt: number
+  hasCaptureTime: boolean
+  geo?: GeoPoint
+  f: Features
+}
+
+export type AsideReason = 'lookalike' | 'blurry' | 'dark' | 'extra'
+
+export interface LookGroup {
+  id: string
+  /** best first */
+  ids: string[]
+  keepId: string
+}
+
+export interface Curation {
+  /** in capture order */
+  keptIds: string[]
+  aside: Record<string, AsideReason>
+  groups: LookGroup[]
+  /** 0 to 1 quality score per photo, relative to this set */
+  score: Record<string, number>
+}
+
+export interface Place {
+  name: string
+  /** state or country, used for titles */
+  area: string
+  country: string
+  geo?: GeoPoint
+  photoIds: string[]
+  start: number
+  end: number
+}
+
+/**
+ * The generic unit the whole app works on: one trip, meal, event or day.
+ * Every format and every caption is built from these fields only.
+ */
+export interface Moment {
+  kind: Kind | null
+  /** user-given name, e.g. the event's name. Optional. */
+  name: string
+  places: Place[]
+  /** how many kept photos carried a location */
+  located: number
+  start: number
+  end: number
+  who: string
+  highlight: string
+  voice: Voice
+}
+
+export interface Chapter {
+  id: string
+  title: string
+  /** short text for stickers and slide labels */
+  tag: string
+  photoIds: string[]
+}
+
+export interface Plan {
+  chapters: Chapter[]
+  /** reel shot order */
+  shots: string[]
+  /** one photo per story frame, with its sticker text */
+  frames: Array<{ photoId: string; sticker: string; label: string }>
+  /** carousel slides, cover first */
+  slides: string[]
+  /** hero first, then runners-up */
+  heroes: string[]
+  title: string
+}

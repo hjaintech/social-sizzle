@@ -1,0 +1,85 @@
+import type { GeoPoint, Photo } from '../types'
+import { measure } from './analyze'
+import { readExif } from './exif'
+
+export const MAX_PHOTOS = 300
+const THUMB_EDGE = 360
+
+let nextId = 1
+
+export interface KnownMeta {
+  takenAt?: number
+  geo?: GeoPoint
+}
+
+async function decode(blob: Blob): Promise<{ src: CanvasImageSource; w: number; h: number; close: () => void }> {
+  if ('createImageBitmap' in window) {
+    try {
+      const bmp = await createImageBitmap(blob)
+      return { src: bmp, w: bmp.width, h: bmp.height, close: () => bmp.close() }
+    } catch {
+      /* fall through to <img>, which decodes a few formats the bitmap API does not */
+    }
+  }
+  const url = URL.createObjectURL(blob)
+  const img = new Image()
+  img.src = url
+  await img.decode()
+  return { src: img, w: img.naturalWidth, h: img.naturalHeight, close: () => URL.revokeObjectURL(url) }
+}
+
+/** Turns one image blob into a Photo: thumbnail, measurements, time and place. */
+export async function photoFromBlob(blob: Blob, name: string, fileTime: number, known?: KnownMeta): Promise<Photo> {
+  const [exif, img] = await Promise.all([known ? Promise.resolve(known) : readExif(blob), decode(blob)])
+  const scale = Math.min(1, THUMB_EDGE / Math.max(img.w, img.h))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(img.w * scale))
+  canvas.height = Math.max(1, Math.round(img.h * scale))
+  canvas.getContext('2d')!.drawImage(img.src, 0, 0, canvas.width, canvas.height)
+  img.close()
+  return {
+    id: 'p' + nextId++,
+    name,
+    url: URL.createObjectURL(blob),
+    thumb: canvas.toDataURL('image/jpeg', 0.72),
+    width: img.w,
+    height: img.h,
+    takenAt: exif.takenAt ?? fileTime,
+    hasCaptureTime: exif.takenAt !== undefined,
+    geo: exif.geo,
+    f: measure(canvas),
+  }
+}
+
+export interface IngestResult {
+  photos: Photo[]
+  /** files left out: videos, unreadable images, anything past the cap */
+  skippedVideos: number
+  skippedOther: number
+}
+
+export async function ingestFiles(files: File[], onProgress: (done: number, total: number) => void): Promise<IngestResult> {
+  const images = files.filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(f.name))
+  const skippedVideos = files.filter((f) => f.type.startsWith('video/')).length
+  const list = images.slice(0, MAX_PHOTOS)
+  let skippedOther = files.length - images.length - skippedVideos + (images.length - list.length)
+  const photos: Photo[] = []
+  let done = 0
+  let cursor = 0
+  onProgress(0, list.length)
+  // a few at a time keeps memory flat on phones
+  const worker = async () => {
+    while (cursor < list.length) {
+      const file = list[cursor++]
+      try {
+        photos.push(await photoFromBlob(file, file.name, file.lastModified))
+      } catch {
+        skippedOther++
+      }
+      onProgress(++done, list.length)
+    }
+  }
+  await Promise.all([worker(), worker(), worker()])
+  photos.sort((a, b) => a.takenAt - b.takenAt)
+  return { photos, skippedVideos, skippedOther }
+}
