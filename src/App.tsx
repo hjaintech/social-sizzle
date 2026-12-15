@@ -7,7 +7,8 @@ import { turnOf, turnPhoto } from './lib/ingest'
 import { curate } from './lib/curate'
 import { detectMoment, momentTitle, questionsFor } from './lib/moment'
 import { loadPlaceNames } from './lib/places'
-import { buildPlan, framesOf } from './lib/story'
+import { buildPlan, framePhotoOf, framesOf } from './lib/story'
+import { nameChaptersWithAI } from './ai/chapters'
 import { suggestTrack, type MusicChoice } from './lib/music'
 import Dump from './screens/Dump'
 import Picks from './screens/Picks'
@@ -291,9 +292,47 @@ export default function App() {
     setStep('details')
   }
 
+  /** chapters being named from their photos; Arrange says so while it runs */
+  const [naming, setNaming] = useState(false)
+  const nameRun = useRef<AbortController | null>(null)
+  /**
+   * With AI on, each chapter gets a title and a sticker written from its own
+   * photos. The names land on the chapters by id, so a reorder in the meantime
+   * is kept; a chapter whose photos changed keeps the name it has.
+   */
+  function nameChapters(chapters: Chapter[], score: Record<string, number>, m: Moment) {
+    nameRun.current?.abort()
+    if (!aiOn || !chapters.length) return setNaming(false)
+    const run = new AbortController()
+    nameRun.current = run
+    setNaming(true)
+    nameChaptersWithAI(chapters, (c) => framePhotoOf(c, score), byId, m, run.signal).then(
+      (named) => {
+        if (run.signal.aborted) return
+        setNaming(false)
+        const byChapter = new Map(named.map((c) => [c.id, c]))
+        setEdit((e) =>
+          e && {
+            ...e,
+            chapters: e.chapters.map((c) => {
+              const n = byChapter.get(c.id)
+              return n && n.photoIds.join() === c.photoIds.join() ? { ...c, title: n.title, tag: n.tag } : c
+            }),
+          },
+        )
+      },
+      (e) => {
+        if (run.signal.aborted) return
+        setNaming(false)
+        console.warn('Naming chapters with AI failed', aiErrorText(e))
+      },
+    )
+  }
+
   function toChoose() {
     if (!curation || !moment) return
     const plan = buildPlan(photos, curation, moment)
+    nameChapters(plan.chapters, curation.score, moment)
     setEdit({ chapters: plan.chapters, slides: plan.slides, hero: plan.heroes[0], heroes: plan.heroes, square: false, pairWide: edit?.pairWide ?? true, music: edit?.music ?? { kind: 'track', id: suggestTrack(moment.kind) } })
     setStep('choose')
   }
@@ -372,7 +411,7 @@ export default function App() {
     )
   }
   if (step === 'arrange') {
-    return <Arrange format={format} edit={edit} title={title} frames={frames} byId={byId} heroes={edit.heroes} onEdit={setEdit} onNext={() => setStep('finish')} onBack={back} onHome={home} />
+    return <Arrange format={format} edit={edit} title={title} frames={frames} naming={naming} byId={byId} heroes={edit.heroes} onEdit={setEdit} onNext={() => setStep('finish')} onBack={back} onHome={home} />
   }
   return (
     <Finish

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Photo } from '../types'
 import { ingestFiles, MAX_PHOTOS } from '../lib/ingest'
 import { makeSample, type SampleId } from '../lib/sample'
@@ -6,11 +6,12 @@ import { Cta, Shell, Thumb } from '../ui'
 
 export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) => void; onNext: () => void; onHome: () => void }) {
   const input = useRef<HTMLInputElement>(null)
-  const clipInput = useRef<HTMLInputElement>(null)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [notice, setNotice] = useState('')
   const [over, setOver] = useState(false)
+  const [help, setHelp] = useState(false)
   const { photos } = props
+  const clipCount = photos.filter((p) => p.clip).length
 
   async function add(files: File[]) {
     if (!files.length || progress) return
@@ -19,10 +20,10 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
     setProgress(null)
     const all = [...photos, ...result.photos].sort((a, b) => a.takenAt - b.takenAt)
     const notes: string[] = []
-    if (result.skippedVideos) notes.push(`${result.skippedVideos} clip${result.skippedVideos > 1 ? 's' : ''} left out: too short, or this browser cannot play ${result.skippedVideos > 1 ? 'them' : 'it'}.`)
+    if (result.skippedVideos) notes.push(`${result.skippedVideos} video${result.skippedVideos > 1 ? 's' : ''} left out: too short, or this browser cannot play ${result.skippedVideos > 1 ? 'them' : 'it'}.`)
     if (result.skippedOther) notes.push(`${result.skippedOther} file${result.skippedOther > 1 ? 's' : ''} could not be read or went past the limit.`)
     if (all.length > MAX_PHOTOS) notes.push(`Only the first ${MAX_PHOTOS} photos are used.`)
-    if (!result.photos.length && !notes.length) notes.push('No photos or clips found in that selection.')
+    if (!result.photos.length && !notes.length) notes.push('No photos or videos found in that selection.')
     setNotice(notes.join(' '))
     props.onPhotos(all.slice(0, MAX_PHOTOS))
   }
@@ -45,14 +46,17 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
           <Cta onClick={props.onNext} disabled={!photos.length || !!progress}>
             Make my post
           </Cta>
-          <p className="note">Runs on your phone. Nothing is uploaded.</p>
+          <p className="note">
+            <button className="link" onClick={() => setHelp(true)}>
+              How it works
+            </button>
+          </p>
         </>
       }
     >
       <h1>
         Dump the <em>whole</em> roll.
       </h1>
-      <p className="sub">No picking, no sorting. Drop everything you shot and get a finished post back.</p>
 
       <section
         className={`card drop${over ? ' over' : ''}`}
@@ -72,7 +76,6 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
             <div className="row between" style={{ width: '100%', textAlign: 'left' }}>
               <div>
                 <div style={{ fontWeight: 800, fontSize: 17 }}>{addedLine(photos)}</div>
-                <div className="small">Ready when you are</div>
               </div>
               <button className="link" onClick={() => props.onPhotos([])}>
                 Clear
@@ -96,21 +99,14 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
             </div>
           </div>
         ) : (
-          <div className="row wrap" style={{ justifyContent: 'center', gap: 8 }}>
-            <button className="btn butter" onClick={() => input.current?.click()}>
-              {photos.length ? 'Add more photos' : 'Choose photos'}
-            </button>
-            <button className="btn" onClick={() => clipInput.current?.click()}>
-              Add clips
-            </button>
-          </div>
+          <button className="btn butter" onClick={() => input.current?.click()}>
+            {photos.length ? 'Add more' : 'Choose photos and videos'}
+          </button>
         )}
-        {!progress && <div className="small">Clips go in the reel, a few seconds of each. Pick them on their own: phones take a while to prepare video.</div>}
-        {!photos.length && !progress && <div className="small no-touch">or drag a folder of photos and clips here</div>}
         <input
           ref={input}
           type="file"
-          accept="image/*,.heic,.heif"
+          accept="image/*,video/*,.heic,.heif"
           multiple
           hidden
           onChange={(e) => {
@@ -119,20 +115,9 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
           }}
         />
 
-        {/* a separate picker, so choosing photos never waits on a phone preparing video */}
-        <input
-          ref={clipInput}
-          type="file"
-          accept="video/*"
-          multiple
-          hidden
-          onChange={(e) => {
-            void add(Array.from(e.target.files ?? []))
-            e.target.value = ''
-          }}
-        />
       </section>
 
+      {clipCount > 0 && <div className="small">Videos play in reels and stories. Carousels and posts show a still from them.</div>}
       {notice && <div className="error">{notice}</div>}
 
       {!photos.length && !progress && (
@@ -152,29 +137,7 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
         </section>
       )}
 
-      <section className="stack">
-        <p className="eyebrow">One tap does the rest</p>
-        <ol className="steps">
-          <li>
-            <span className="num" style={{ background: 'var(--lime)' }}>
-              1
-            </span>
-            Picks the best shots, drops the lookalikes
-          </li>
-          <li>
-            <span className="num" style={{ background: 'var(--sky)' }}>
-              2
-            </span>
-            Works out what, where and when
-          </li>
-          <li>
-            <span className="num" style={{ background: 'var(--lilac)' }}>
-              3
-            </span>
-            Builds a reel, story, seamless carousel or post
-          </li>
-        </ol>
-      </section>
+      {help && <HowItWorks onClose={() => setHelp(false)} />}
     </Shell>
   )
 }
@@ -182,6 +145,42 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
 function addedLine(items: Photo[]): string {
   const clips = items.filter((p) => p.clip).length
   const photos = items.length - clips
-  const parts = [photos ? `${photos} photo${photos > 1 ? 's' : ''}` : '', clips ? `${clips} clip${clips > 1 ? 's' : ''}` : ''].filter(Boolean)
+  const parts = [photos ? `${photos} photo${photos > 1 ? 's' : ''}` : '', clips ? `${clips} video${clips > 1 ? 's' : ''}` : ''].filter(Boolean)
   return `${parts.join(' and ')} added`
+}
+
+/** The how-it-works guide, kept off the first screen and opened on request. */
+function HowItWorks(props: { onClose: () => void }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose()
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [props])
+  const steps: Array<[string, string]> = [
+    ['var(--lime)', 'Add everything you shot, photos and videos together. On a computer you can drag a folder in.'],
+    ['var(--sky)', 'It keeps the best shots and sets aside lookalikes, blurry and dark ones. Nothing is deleted.'],
+    ['var(--lilac)', 'It works out what, where and when, and you fix anything it got wrong.'],
+    ['var(--butter)', 'Pick a reel, story, seamless carousel or post. Videos play in reels and stories; carousels and posts show a still from them.'],
+  ]
+  return (
+    <div className="sheet-back" onClick={props.onClose}>
+      <section className="card sheet" role="dialog" aria-modal="true" aria-label="How it works" onClick={(e) => e.stopPropagation()}>
+        <h2>How it works</h2>
+        <ol className="steps">
+          {steps.map(([color, text], i) => (
+            <li key={i}>
+              <span className="num" style={{ background: color }}>
+                {i + 1}
+              </span>
+              {text}
+            </li>
+          ))}
+        </ol>
+        <p className="small">Your photos and videos are read on this device. AI features send only small previews, never full-size photos.</p>
+        <button className="btn butter" onClick={props.onClose} autoFocus>
+          Got it
+        </button>
+      </section>
+    </div>
+  )
 }

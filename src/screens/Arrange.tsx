@@ -17,6 +17,8 @@ export default function Arrange(props: {
   edit: Edit
   title: string
   frames: Array<{ photoId: string; sticker: string; label: string }>
+  /** chapter names and stickers are being written from the photos */
+  naming?: boolean
   byId: Map<string, Photo>
   heroes: string[]
   onEdit: (e: Edit) => void
@@ -99,7 +101,7 @@ export default function Arrange(props: {
     )
     const pairs = reel.filter((r) => r.length > 1).length
     const clips = reel.filter((r) => byId.get(r[0])?.clip).length
-    sub = `Strongest shot opens, then the story in order. Each shot holds about 2 seconds and cuts on the beat.${clips ? (clips > 1 ? ` Each of your ${clips} clips plays its best few seconds.` : ' Your clip plays its best few seconds.') : ''} Wide shots stay wide.`
+    sub = `Strongest shot opens, then the story in order. Each shot holds about 2 seconds and cuts on the beat.${clips ? (clips > 1 ? ` Each of your ${clips} videos plays its best few seconds.` : ' Your video plays its best few seconds.') : ''} Wide shots stay wide.`
     note = `${reel.length} shots · ${clock(tl.total)} · 9:16 reel`
     body = (
       <>
@@ -130,7 +132,7 @@ export default function Arrange(props: {
         {props.frames.length} story <em>frames</em>.
       </>
     )
-    sub = 'One per chapter, each with its sticker. Reorder the chapters to reorder the frames.'
+    sub = props.naming ? 'Looking at each photo to write its label and sticker...' : 'One per chapter, each with its sticker. Reorder the chapters to reorder the frames.'
     cta = 'Looks good, finish'
     note = `${props.frames.length} frames · 5 s each · 9:16`
     body = (
@@ -141,7 +143,7 @@ export default function Arrange(props: {
               <div className="box">
                 {byId.get(f.photoId) && <Framed photo={byId.get(f.photoId)!} aspect={9 / 16} allowFit />}
                 {byId.get(f.photoId)?.clip && <ClipMark seconds={byId.get(f.photoId)!.clip!.length} />}
-                <span className="sticker">{i === 0 ? props.title : f.sticker}</span>
+                {(i === 0 ? props.title : f.sticker) && <span className="sticker">{i === 0 ? props.title : f.sticker}</span>}
               </div>
               <figcaption>{f.label}</figcaption>
             </figure>
