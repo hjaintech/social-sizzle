@@ -42,7 +42,7 @@ export default function Picks(props: {
           </Cta>
           <p className="note">
             No review needed.{' '}
-            <button className="link" style={{ minHeight: 0 }} onClick={props.onBack}>
+            <button className="link" onClick={props.onBack}>
               Back
             </button>
           </p>

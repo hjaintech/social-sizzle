@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Chapter, Curation, Format, Kind, Moment, Photo, Turn, TurnBy } from './types'
-import { aiErrorText, guessKindWithAI, saveKey, savedKey } from './ai/kindGuess'
+import { aiErrorText, guessDetailsWithAI, saveKey, savedKey } from './ai/detailsGuess'
 import { checkUprightWithAI } from './ai/upright'
 import { turnOf, turnPhoto } from './lib/ingest'
 import { curate } from './lib/curate'
-import { detectMoment, momentTitle } from './lib/moment'
+import { detectMoment, momentTitle, questionsFor } from './lib/moment'
 import { buildPlan, framesOf } from './lib/story'
+import { suggestTrack, type MusicChoice } from './lib/music'
 import Dump from './screens/Dump'
 import Picks from './screens/Picks'
 import Details from './screens/Details'
@@ -25,6 +26,9 @@ export interface AiGuessState {
 }
 const AI_IDLE: AiGuessState = { status: 'idle', reason: '', error: '' }
 
+/** Details-screen answers the AI can pre-fill. Once the user changes one, it is theirs. */
+export type AiField = 'place' | 'who' | 'highlight'
+
 /** What the user can still change after the plan is built. */
 export interface Edit {
   chapters: Chapter[]
@@ -32,6 +36,10 @@ export interface Edit {
   hero: string
   heroes: string[]
   square: boolean
+  /** reel: stack two wide photos in one split shot */
+  pairWide: boolean
+  /** reel: what plays under it */
+  music: MusicChoice
 }
 
 /**
@@ -52,6 +60,12 @@ export default function App() {
   const [aiKey, setAiKey] = useState(savedKey)
   const [ai, setAi] = useState<AiGuessState>(AI_IDLE)
   const aiRun = useRef<AbortController | null>(null)
+  /** answers currently showing the AI's guess */
+  const [aiFilled, setAiFilled] = useState<Set<AiField>>(new Set())
+  /** answers the user has set themselves; the AI leaves these alone */
+  const touched = useRef(new Set<AiField>())
+  const momentRef = useRef(moment)
+  momentRef.current = moment
 
   // Turning photos upright. Turns run one at a time, each from the latest
   // photo, so quick taps and a late AI answer never undo each other.
@@ -107,23 +121,66 @@ export default function App() {
     setKindBy(by)
   }
 
+  function resetAnswers() {
+    touched.current = new Set()
+    setAiFilled(new Set())
+    settleKind('photos')
+  }
+
+  /** A change from the details screen: any answer the user edits becomes theirs. */
+  function changeMoment(next: Moment) {
+    const prev = momentRef.current
+    const mine: AiField[] = []
+    if (prev && next.who !== prev.who) mine.push('who')
+    if (prev && next.highlight !== prev.highlight) mine.push('highlight')
+    if (prev && next.places !== prev.places) mine.push('place')
+    if (mine.length) {
+      mine.forEach((f) => touched.current.add(f))
+      setAiFilled((s) => new Set([...s].filter((f) => !mine.includes(f))))
+    }
+    setMoment(next)
+  }
+
   /**
-   * Asks the AI for a better guess. It does not override a kind the user
-   * picked, unless the user pressed "guess again" (force).
+   * Asks the AI for a first guess at the details. It never overrides an answer
+   * the user gave, except the kind when they press "guess again" (force).
+   * A place is only filled when the photos carried no location the app could name.
    */
-  function askAI(kept: Photo[], key: string, force = false) {
+  function askAI(kept: Photo[], key: string, found: Moment, force = false) {
     aiRun.current?.abort()
     if (!key || !kept.length) return setAi(AI_IDLE)
     const run = new AbortController()
     aiRun.current = run
     setAi({ status: 'working', reason: '', error: '' })
-    guessKindWithAI(kept, key, run.signal).then(
+    guessDetailsWithAI(kept, key, run.signal).then(
       (g) => {
         if (run.signal.aborted) return
         setAi({ status: 'done', reason: g.reason, error: '' })
-        if (kindByRef.current === 'you' && !force) return
-        settleKind('ai')
-        setMoment((m) => (m ? { ...m, kind: g.kind, highlight: m.kind === g.kind ? m.highlight : '' } : m))
+        const m = momentRef.current
+        if (!m) return
+        const next = { ...m }
+        const filled = new Set<AiField>()
+        if (force || kindByRef.current !== 'you') {
+          settleKind('ai')
+          if (m.kind !== g.kind && !touched.current.has('highlight')) next.highlight = ''
+          next.kind = g.kind
+        }
+        const q = questionsFor(next)
+        if (g.who && q.who.includes(g.who) && !touched.current.has('who')) {
+          next.who = g.who
+          filled.add('who')
+        }
+        // a free-text highlight fits any kind; a chip only fits its own kind
+        if (g.highlight && !touched.current.has('highlight') && (next.kind === g.kind || !questionsFor({ ...next, kind: g.kind }).highlights.includes(g.highlight))) {
+          next.highlight = g.highlight
+          filled.add('highlight')
+        }
+        if (g.place && !touched.current.has('place') && !found.places.some((p) => p.name)) {
+          next.places = [{ name: g.place, area: '', country: '', photoIds: found.places.flatMap((p) => p.photoIds), start: m.start, end: m.end }]
+          filled.add('place')
+        }
+        setAiFilled(filled)
+        setMoment(next)
       },
       (e) => {
         if (run.signal.aborted) return
@@ -135,6 +192,18 @@ export default function App() {
   useEffect(() => {
     window.scrollTo({ top: 0 })
   }, [step])
+
+  // everything lives in memory, so ask before a reload or a stray swipe throws it away
+  const hasWork = photos.length > 0
+  useEffect(() => {
+    if (!hasWork) return
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [hasWork])
 
   const byId = useMemo(() => new Map(photos.map((p) => [p.id, p])), [photos])
   const title = moment ? momentTitle(moment) : ''
@@ -159,7 +228,7 @@ export default function App() {
     setEdit(null)
     aiRun.current?.abort()
     setAi(AI_IDLE)
-    settleKind('photos')
+    resetAnswers()
     setStep('dump')
   }
 
@@ -172,15 +241,19 @@ export default function App() {
     // kind the user picked stays, a guessed one is guessed again
     const keepKind = moment && kindBy === 'you'
     if (!keepKind) settleKind('photos')
-    setMoment(moment ? { ...found, kind: keepKind ? moment.kind : found.kind, name: moment.name, who: moment.who, highlight: moment.highlight, voice: moment.voice } : found)
-    if (!keepKind) askAI(kept, aiKey)
+    const next = moment ? { ...found, kind: keepKind ? moment.kind : found.kind, name: moment.name, who: moment.who, highlight: moment.highlight, voice: moment.voice } : found
+    // a place the user typed survives a trip back to swap photos
+    if (moment && touched.current.has('place') && !found.places.some((p) => p.name)) next.places = moment.places
+    setMoment(next)
+    momentRef.current = next
+    askAI(kept, aiKey, found)
     setStep('details')
   }
 
   function toChoose() {
     if (!curation || !moment) return
     const plan = buildPlan(photos, curation, moment)
-    setEdit({ chapters: plan.chapters, slides: plan.slides, hero: plan.heroes[0], heroes: plan.heroes, square: false })
+    setEdit({ chapters: plan.chapters, slides: plan.slides, hero: plan.heroes[0], heroes: plan.heroes, square: false, pairWide: edit?.pairWide ?? true, music: edit?.music ?? { kind: 'track', id: suggestTrack(moment.kind) } })
     setStep('choose')
   }
 
@@ -193,7 +266,7 @@ export default function App() {
         onNext={() => {
           setCuration(curate(photos))
           setMoment(null)
-          settleKind('photos')
+          resetAnswers()
           setStep('picks')
         }}
       />
@@ -224,20 +297,22 @@ export default function App() {
         kindBy={kindBy}
         ai={ai}
         hasKey={!!aiKey}
-        onChange={setMoment}
+        aiFilled={aiFilled}
+        onChange={changeMoment}
         onPickKind={(kind: Kind) => {
           settleKind('you')
-          setMoment({ ...moment, kind, highlight: moment.kind === kind ? moment.highlight : '' })
+          changeMoment({ ...moment, kind, highlight: moment.kind === kind ? moment.highlight : '' })
         }}
-        onAskAI={() => askAI(kept, aiKey, true)}
+        onAskAI={() => askAI(kept, aiKey, detected, true)}
         onKey={(key) => {
           saveKey(key)
           setAiKey(key)
           if (key) {
-            if (kindBy !== 'you') askAI(kept, key)
+            askAI(kept, key, detected)
           } else {
             aiRun.current?.abort()
             setAi(AI_IDLE)
+            setAiFilled(new Set())
           }
         }}
         onNext={toChoose}

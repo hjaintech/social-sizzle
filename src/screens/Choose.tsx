@@ -44,7 +44,7 @@ export default function Choose(props: { edit: Edit; frames: number; byId: Map<st
       footer={
         <p className="note">
           Switch later without redoing your picks.{' '}
-          <button className="link" style={{ minHeight: 0 }} onClick={props.onBack}>
+          <button className="link" onClick={props.onBack}>
             Back
           </button>
         </p>

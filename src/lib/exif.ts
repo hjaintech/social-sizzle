@@ -10,27 +10,196 @@ export interface ExifInfo {
 const TYPE_SIZE: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 }
 
 /**
- * Reads capture time, GPS position and orientation from a JPEG's EXIF block.
- * Only the first 256 KB is read, which is where cameras put it.
+ * Reads capture time, GPS position and orientation from a photo's EXIF block.
+ * JPEG keeps it in an APP1 segment near the start; HEIC/HEIF keeps it as an
+ * "Exif" item that the file's meta box points to.
  * Anything unreadable returns {} so the caller can fall back to the file time.
  */
 export async function readExif(file: Blob): Promise<ExifInfo> {
   try {
-    const view = new DataView(await file.slice(0, 256 * 1024).arrayBuffer())
-    if (view.byteLength < 4 || view.getUint16(0) !== 0xffd8) return {}
-    let off = 2
-    while (off + 4 <= view.byteLength) {
-      const marker = view.getUint16(off)
-      if ((marker & 0xff00) !== 0xff00 || marker === 0xffda) break
-      const size = view.getUint16(off + 2)
-      // APP1 segment that starts with "Exif\0\0"
-      if (marker === 0xffe1 && off + 10 <= view.byteLength && view.getUint32(off + 4) === 0x45786966) {
-        return parseTiff(view, off + 10)
-      }
-      off += 2 + size
-    }
+    const head = new DataView(await file.slice(0, 16).arrayBuffer())
+    if (head.byteLength >= 4 && head.getUint16(0) === 0xffd8) return await readJpegExif(file)
+    if (isHeifHeader(head)) return await readHeifExif(file)
   } catch {
     /* truncated or malformed: treat as no metadata */
+  }
+  return {}
+}
+
+/** Only the first 256 KB is read, which is where cameras put it. */
+async function readJpegExif(file: Blob): Promise<ExifInfo> {
+  const view = new DataView(await file.slice(0, 256 * 1024).arrayBuffer())
+  let off = 2
+  while (off + 4 <= view.byteLength) {
+    const marker = view.getUint16(off)
+    if ((marker & 0xff00) !== 0xff00 || marker === 0xffda) break
+    const size = view.getUint16(off + 2)
+    // APP1 segment that starts with "Exif\0\0"
+    if (marker === 0xffe1 && off + 10 <= view.byteLength && view.getUint32(off + 4) === 0x45786966) {
+      return parseTiff(view, off + 10)
+    }
+    off += 2 + size
+  }
+  return {}
+}
+
+const HEIF_BRANDS = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1', 'mif2', 'avif'])
+
+const fourcc = (view: DataView, at: number) =>
+  String.fromCharCode(view.getUint8(at), view.getUint8(at + 1), view.getUint8(at + 2), view.getUint8(at + 3))
+
+/** True when the first bytes are an ISO-BMFF "ftyp" box with a HEIF brand. */
+export function isHeifHeader(view: DataView): boolean {
+  return view.byteLength >= 12 && fourcc(view, 4) === 'ftyp' && HEIF_BRANDS.has(fourcc(view, 8))
+}
+
+export async function isHeif(file: Blob): Promise<boolean> {
+  try {
+    return isHeifHeader(new DataView(await file.slice(0, 16).arrayBuffer()))
+  } catch {
+    return false
+  }
+}
+
+const MAX_META = 4 * 1024 * 1024
+const MAX_EXIF = 1024 * 1024
+
+interface Box {
+  type: string
+  /** absolute offset of the payload, and its end */
+  start: number
+  end: number
+}
+
+/** Lists the boxes inside view[from, to). Offsets in the result are relative to the view. */
+function childBoxes(view: DataView, from: number, to: number): Box[] {
+  const out: Box[] = []
+  let off = from
+  while (off + 8 <= to) {
+    let size = view.getUint32(off)
+    let header = 8
+    if (size === 1) {
+      if (off + 16 > to) break
+      size = Number(view.getBigUint64(off + 8))
+      header = 16
+    } else if (size === 0) size = to - off
+    if (size < header) break
+    out.push({ type: fourcc(view, off + 4), start: off + header, end: Math.min(off + size, to) })
+    off += size
+  }
+  return out
+}
+
+async function readHeifExif(file: Blob): Promise<ExifInfo> {
+  // Walk the top-level boxes by reading only their headers, until "meta".
+  let off = 0
+  let meta: DataView | undefined
+  while (off + 8 <= file.size) {
+    const h = new DataView(await file.slice(off, off + 16).arrayBuffer())
+    let size = h.getUint32(0)
+    let header = 8
+    if (size === 1) {
+      size = Number(h.getBigUint64(8))
+      header = 16
+    } else if (size === 0) size = file.size - off
+    if (size < header) return {}
+    if (fourcc(h, 4) === 'meta') {
+      if (size > MAX_META) return {}
+      meta = new DataView(await file.slice(off + header, off + size).arrayBuffer())
+      break
+    }
+    off += size
+  }
+  if (!meta) return {}
+
+  // "meta" is a full box: 4 bytes of version and flags before its children.
+  const boxes = childBoxes(meta, 4, meta.byteLength)
+  const iinf = boxes.find((b) => b.type === 'iinf')
+  const iloc = boxes.find((b) => b.type === 'iloc')
+  if (!iinf || !iloc) return {}
+
+  // Find the item whose type is "Exif".
+  let exifId: number | undefined
+  const iinfVersion = meta.getUint8(iinf.start)
+  const infeFrom = iinf.start + 4 + (iinfVersion === 0 ? 2 : 4)
+  for (const infe of childBoxes(meta, infeFrom, iinf.end)) {
+    if (infe.type !== 'infe') continue
+    const v = meta.getUint8(infe.start)
+    if (v < 2) continue
+    const idSize = v === 2 ? 2 : 4
+    const id = idSize === 2 ? meta.getUint16(infe.start + 4) : meta.getUint32(infe.start + 4)
+    if (fourcc(meta, infe.start + 4 + idSize + 2) === 'Exif') {
+      exifId = id
+      break
+    }
+  }
+  if (exifId === undefined) return {}
+
+  // Find where that item's bytes are.
+  const m = meta
+  const uint = (at: number, n: number) =>
+    n === 0 ? 0 : n === 1 ? m.getUint8(at) : n === 2 ? m.getUint16(at) : n === 4 ? m.getUint32(at) : Number(m.getBigUint64(at))
+  let p = iloc.start
+  const ilocVersion = meta.getUint8(p)
+  p += 4
+  const offsetSize = meta.getUint8(p) >> 4
+  const lengthSize = meta.getUint8(p) & 15
+  const baseOffsetSize = meta.getUint8(p + 1) >> 4
+  const indexSize = ilocVersion >= 1 ? meta.getUint8(p + 1) & 15 : 0
+  p += 2
+  const itemCount = ilocVersion < 2 ? meta.getUint16(p) : meta.getUint32(p)
+  p += ilocVersion < 2 ? 2 : 4
+  for (let i = 0; i < itemCount && p < iloc.end; i++) {
+    const id = ilocVersion < 2 ? meta.getUint16(p) : meta.getUint32(p)
+    p += ilocVersion < 2 ? 2 : 4
+    let method = 0
+    if (ilocVersion >= 1) {
+      method = meta.getUint16(p) & 15
+      p += 2
+    }
+    p += 2 // data_reference_index
+    const baseOffset = uint(p, baseOffsetSize)
+    p += baseOffsetSize
+    const extents = meta.getUint16(p)
+    p += 2
+    const parts: { offset: number; length: number }[] = []
+    for (let e = 0; e < extents; e++) {
+      p += indexSize
+      const offset = uint(p, offsetSize)
+      p += offsetSize
+      const length = uint(p, lengthSize)
+      p += lengthSize
+      parts.push({ offset: baseOffset + offset, length })
+    }
+    if (id !== exifId) continue
+
+    let bytes: Uint8Array
+    const total = parts.reduce((n, x) => n + x.length, 0)
+    if (!total || total > MAX_EXIF) return {}
+    if (method === 0) {
+      const chunks = await Promise.all(parts.map((x) => file.slice(x.offset, x.offset + x.length).arrayBuffer()))
+      bytes = new Uint8Array(total)
+      let at = 0
+      for (const c of chunks) {
+        bytes.set(new Uint8Array(c), at)
+        at += c.byteLength
+      }
+    } else if (method === 1) {
+      const idat = boxes.find((b) => b.type === 'idat')
+      if (!idat) return {}
+      bytes = new Uint8Array(total)
+      let at = 0
+      for (const x of parts) {
+        bytes.set(new Uint8Array(meta.buffer, meta.byteOffset + idat.start + x.offset, x.length), at)
+        at += x.length
+      }
+    } else return {}
+
+    // The item starts with a 4-byte offset to the TIFF header (past an optional "Exif\0\0").
+    const view = new DataView(bytes.buffer)
+    const tiff = 4 + view.getUint32(0)
+    if (tiff + 8 > view.byteLength) return {}
+    return parseTiff(view, tiff)
   }
   return {}
 }

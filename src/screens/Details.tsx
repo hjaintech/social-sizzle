@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Kind, Moment, Voice } from '../types'
-import type { AiGuessState, KindBy } from '../App'
+import type { AiField, AiGuessState, KindBy } from '../App'
 import { KIND_LABEL, KINDS, dayCount, questionsFor, whenSub, whenText, whereText } from '../lib/moment'
 import { Chip, Cta, Shell } from '../ui'
 
@@ -19,6 +19,9 @@ const Pencil = () => (
  * The What row always opens on a first guess, never a blank question: the
  * on-device guess from time and place, replaced by an AI guess from the
  * photos themselves when the user has added an API key. One tap changes it.
+ * With a key, the AI also pre-fills who, the best part and (when the photos
+ * carry no location) a venue it can read in them. Each is marked as a guess
+ * until the user touches it.
  */
 export default function Details(props: {
   moment: Moment
@@ -26,6 +29,7 @@ export default function Details(props: {
   kept: number
   kindBy: KindBy
   ai: AiGuessState
+  aiFilled: Set<AiField>
   hasKey: boolean
   onChange: (m: Moment) => void
   onPickKind: (k: Kind) => void
@@ -41,11 +45,21 @@ export default function Details(props: {
   const [editWhat, setEditWhat] = useState(false)
   const [editWhere, setEditWhere] = useState(noPlace)
   const [typedPlace, setTypedPlace] = useState(noPlace ? where.main : '')
-  const [otherHighlight, setOtherHighlight] = useState(false)
+  const [otherOpen, setOtherOpen] = useState(false)
   const [keyOpen, setKeyOpen] = useState(false)
   const [typedKey, setTypedKey] = useState('')
   const { kindBy, ai } = props
   const q = questionsFor(m)
+  const otherHighlight = otherOpen || (!!m.highlight && !q.highlights.includes(m.highlight))
+  const guessed = (f: AiField) => props.aiFilled.has(f)
+  const aiPlace = guessed('place') ? (m.places.find((p) => p.name)?.name ?? '') : ''
+  // a venue the AI read off the photos lands in the place field, ready to edit
+  useEffect(() => {
+    if (aiPlace) {
+      setTypedPlace(aiPlace)
+      setEditWhere(true)
+    }
+  }, [aiPlace])
   const set = (patch: Partial<Moment>) => props.onChange({ ...m, ...patch })
 
   function typePlace(text: string) {
@@ -76,7 +90,7 @@ export default function Details(props: {
           <Cta onClick={props.onNext}>Pick a format</Cta>
           <p className="note">
             Every question is optional.{' '}
-            <button className="link" style={{ minHeight: 0 }} onClick={props.onBack}>
+            <button className="link" onClick={props.onBack}>
               Back
             </button>
           </p>
@@ -157,7 +171,7 @@ export default function Details(props: {
                   onChange={(e) => setTypedKey(e.target.value)}
                 />
                 <p className="small" style={{ margin: 0 }}>
-                  With a key, up to 8 small previews of these photos are sent to Anthropic to guess what they show. No locations or full-size photos are sent. The key is kept in this browser only.
+                  With a key, up to 8 small previews of these photos are sent to Anthropic to guess what this was, who was there and the best part. No locations or full-size photos are sent. The key is kept in this browser only.
                 </p>
                 <div className="row" style={{ gap: 6 }}>
                   <button className="link" type="submit" disabled={!typedKey.trim()}>
@@ -185,7 +199,7 @@ export default function Details(props: {
           </span>
           <span className="grow stack" style={{ gap: 0 }}>
             <b>{where.main || 'Where was this?'}</b>
-            <span className="small">{where.main ? (typedPlace.trim() ? 'Typed by you' : where.sub) : m.located ? 'These spots are not on my map yet' : 'No location in these photos'}</span>
+            <span className="small">{where.main ? (guessed('place') ? 'Read from your photos. Tap to change.' : typedPlace.trim() ? 'Typed by you' : where.sub) : m.located ? 'These spots are not on my map yet' : 'No location in these photos'}</span>
           </span>
           <Pencil />
         </button>
@@ -205,10 +219,12 @@ export default function Details(props: {
         </div>
       </section>
 
-      <p className="eyebrow">3 things photos can't tell me</p>
+      <p className="eyebrow">{props.hasKey ? '3 quick questions' : "3 things photos can't tell me"}</p>
 
       <div className="stack" role="group" aria-label={q.whoQ} style={{ gap: 6 }}>
-        <b>{q.whoQ}</b>
+        <b>
+          {q.whoQ} {guessed('who') && <span className="small">Guessed from your photos</span>}
+        </b>
         <div className="row wrap" style={{ gap: 6 }}>
           {q.who.map((w) => (
             <Chip key={w} on={m.who === w} onClick={() => set({ who: m.who === w ? '' : w })}>
@@ -219,14 +235,16 @@ export default function Details(props: {
       </div>
 
       <div className="stack" role="group" aria-label={q.highlightQ} style={{ gap: 6 }}>
-        <b>{q.highlightQ}</b>
+        <b>
+          {q.highlightQ} {guessed('highlight') && <span className="small">Guessed from your photos</span>}
+        </b>
         <div className="row wrap" style={{ gap: 6 }}>
           {q.highlights.map((h) => (
             <Chip
               key={h}
               on={!otherHighlight && m.highlight === h}
               onClick={() => {
-                setOtherHighlight(false)
+                setOtherOpen(false)
                 set({ highlight: m.highlight === h ? '' : h })
               }}
             >
@@ -236,7 +254,7 @@ export default function Details(props: {
           <Chip
             on={otherHighlight}
             onClick={() => {
-              setOtherHighlight(!otherHighlight)
+              setOtherOpen(!otherHighlight)
               set({ highlight: '' })
             }}
           >

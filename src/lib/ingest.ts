@@ -1,6 +1,7 @@
 import type { GeoPoint, Photo, Turn, TurnBy } from '../types'
 import { measure } from './analyze'
-import { readExif, type ExifInfo } from './exif'
+import { isHeif, readExif, type ExifInfo } from './exif'
+import { heicToJpeg } from './heic'
 import { drawTurned, isStraight, orientationHonored, STRAIGHT, tiltFix, turnedSize, type Decoded } from './upright'
 
 export const MAX_PHOTOS = 300
@@ -25,15 +26,36 @@ async function decode(blob: Blob): Promise<Decoded> {
   const url = URL.createObjectURL(blob)
   const img = new Image()
   img.src = url
-  await img.decode()
+  try {
+    await img.decode()
+  } catch (err) {
+    URL.revokeObjectURL(url)
+    throw err
+  }
   return { src: img, w: img.naturalWidth, h: img.naturalHeight, close: () => URL.revokeObjectURL(url) }
+}
+
+/**
+ * Decodes with the browser first. Only Safari reads HEIC itself, so when that
+ * fails on a HEIC file it is converted on-device to a JPEG, and the JPEG is
+ * what the later screens draw from.
+ */
+async function decodeAny(blob: Blob) {
+  try {
+    return { img: await decode(blob), source: blob }
+  } catch (err) {
+    if (!(await isHeif(blob))) throw err
+    const source = await heicToJpeg(blob)
+    return { img: await decode(source), source }
+  }
 }
 
 /** Turns one image blob into a Photo: thumbnail, measurements, time and place, turned upright. */
 export async function photoFromBlob(blob: Blob, name: string, fileTime: number, known?: KnownMeta): Promise<Photo> {
-  const [exif, img] = await Promise.all([known ? Promise.resolve<ExifInfo>(known) : readExif(blob), decode(blob)])
+  const [exif, { img, source }] = await Promise.all([known ? Promise.resolve<ExifInfo>(known) : readExif(blob), decodeAny(blob)])
   try {
-    const tag = exif.orientation ?? 1
+    // HEIC carries its turn in the container, which the decoder applies; its EXIF tag is not used
+    const tag = source === blob ? (exif.orientation ?? 1) : 1
     const byHand = tag !== 1 && !(await orientationHonored(decode)) ? tag : 1
     let turn: Turn = { ...STRAIGHT, exif: byHand }
     const tilt = tiltFix(drawTurned(img.src, img.w, img.h, turn, THUMB_EDGE))
@@ -45,7 +67,7 @@ export async function photoFromBlob(blob: Blob, name: string, fileTime: number, 
       hasCaptureTime: exif.takenAt !== undefined,
       geo: exif.geo,
     }
-    return await build(blob, img, turn, tilt ? 'photo' : 'camera', meta)
+    return await build(source, img, turn, tilt ? 'photo' : 'camera', meta)
   } finally {
     img.close()
   }
@@ -118,7 +140,10 @@ export async function ingestFiles(files: File[], onProgress: (done: number, tota
   let done = 0
   let cursor = 0
   onProgress(0, list.length)
-  // a few at a time keeps memory flat on phones
+  // a few at a time keeps memory flat on phones; phones short on memory or
+  // cores decode two at a time, since each full photo is tens of MB decoded
+  const nav = navigator as Navigator & { deviceMemory?: number }
+  const lean = (nav.deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4
   const worker = async () => {
     while (cursor < list.length) {
       const file = list[cursor++]
@@ -130,7 +155,7 @@ export async function ingestFiles(files: File[], onProgress: (done: number, tota
       onProgress(++done, list.length)
     }
   }
-  await Promise.all([worker(), worker(), worker()])
+  await Promise.all(lean ? [worker(), worker()] : [worker(), worker(), worker()])
   photos.sort((a, b) => a.takenAt - b.takenAt)
   return { photos, skippedVideos, skippedOther }
 }
