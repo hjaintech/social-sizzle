@@ -91,7 +91,6 @@ export default function Arrange(props: {
         <h2>
           {edit.chapters.length} chapter{edit.chapters.length > 1 ? 's' : ''} · {format === 'reel' ? reel.length : shots.length} shot{(format === 'reel' ? reel.length : shots.length) > 1 ? 's' : ''}
         </h2>
-        <span className="small">Arrows reorder</span>
       </div>
       <div>
         {edit.chapters.map((c, i) => (
@@ -138,8 +137,7 @@ export default function Arrange(props: {
         In <em>story</em> order.
       </>
     )
-    const clips = reel.filter((r) => byId.get(r[0])?.clip).length
-    sub = `Strongest shot opens, then the story in order, cut on the beat. Photos next to each other share the screen.${clips ? (clips > 1 ? ` Each of your ${clips} videos plays its best few seconds.` : ' Your video plays its best few seconds.') : ''}`
+    sub = 'Best shot first, cut to the beat.'
     note = `${reel.length} shots · ${clock(tl.total)} · 9:16 reel`
     body = (
       <>
@@ -148,7 +146,7 @@ export default function Arrange(props: {
         {collages.length > 0 && (
           <section className="card">
             <h2>Collages</h2>
-            <p className="small">Photos next to each other in the story share the screen, so none sits small. Not right for one? Show it one photo at a time.</p>
+            <p className="small">Nearby photos share one shot.</p>
             {collages.map((ids) => {
               const key = groupKey(ids)
               const off = edit.apart.includes(key)
@@ -177,7 +175,7 @@ export default function Arrange(props: {
         {props.frames.length} story <em>frames</em>.
       </>
     )
-    sub = 'One per chapter, each with its sticker. Reorder the chapters to reorder the frames.'
+    sub = 'One frame per chapter.'
     cta = 'Looks good, finish'
     note = `${props.frames.length} frames · 5 s each · 9:16`
     body = (
@@ -213,7 +211,7 @@ export default function Arrange(props: {
         One <em>collage</em>, {collage.slides} slides.
       </>
     )
-    sub = 'Your photos laid out as one piece, then cut into slides. Swipe and they carry across. Tap a photo below to take it out.'
+    sub = 'Tap a photo to take it out.'
     note = `${collage.slides} slides · ${edit.slides.length} photos · ${edit.square ? '1:1 square' : '4:5 portrait'}`
     const previewH = 190
     const slideW = (collage.slideW * previewH) / collage.slideH
@@ -230,7 +228,7 @@ export default function Arrange(props: {
           </div>
         </div>
         <Seg label="Slide shape" value={edit.square ? 'square' : 'tall'} options={[['tall', '4:5'], ['square', '1:1']]} onChange={(v) => props.onEdit({ ...edit, square: v === 'square' })} />
-        <p className="eyebrow">In the collage, cover first</p>
+        <p className="eyebrow">Cover first</p>
         <div className="grid" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
           {edit.slides.map((id, i) => (
             <Thumb
@@ -250,7 +248,7 @@ export default function Arrange(props: {
         One post, <em>{post.tiles.length}</em> photo{post.tiles.length > 1 ? 's' : ''}.
       </>
     )
-    sub = 'Your picks in one collage, strongest first. Each photo is framed around its subject.'
+    sub = ''
     note = `${post.tiles.length} photo${post.tiles.length > 1 ? 's' : ''} in one image · 4:5 portrait`
     body = (
       <div className="phone" style={{ width: 245, height: 305 }}>
@@ -273,8 +271,8 @@ export default function Arrange(props: {
       }
     >
       <h1>{heading}</h1>
-      <p className="sub">{sub}</p>
-      {props.naming && (format === 'story' || format === 'reel') && <AiWait>Writing a label and sticker for each photo...</AiWait>}
+      {sub && <p className="sub">{sub}</p>}
+      {props.naming && (format === 'story' || format === 'reel') && <AiWait>Naming each shot...</AiWait>}
       {body}
     </Shell>
   )
@@ -295,7 +293,6 @@ function MusicPicker(props: { value: MusicChoice; options: MusicOption[]; onPick
     <section className="card">
       <div className="row between">
         <h2>Music</h2>
-        <span className="small">Tap to hear it</span>
       </div>
       <div className="stack" style={{ gap: 6 }}>
         {props.options.map((o, i) => {
@@ -338,10 +335,10 @@ function MusicPicker(props: { value: MusicChoice; options: MusicOption[]; onPick
       />
       <p className="small">
         {credited
-          ? 'By Kevin MacLeod, free to use under Creative Commons. The credit line goes in your caption for you.'
+          ? 'Kevin MacLeod, CC BY. Credit added to the caption.'
           : props.value.kind === 'file'
             ? 'Use music you have the rights to.'
-            : 'Free to post. The music fades out at the end and is saved in the video.'}
+            : 'Free to post.'}
       </p>
     </section>
   )

@@ -33,19 +33,18 @@ export default function Picks(props: {
       footer={
         <>
           <Cta onClick={props.onNext} disabled={!kept.length}>
-            Looks right, continue
+            Continue
           </Cta>
-          <p className="note">No review needed.</p>
         </>
       }
     >
       <h1>
         Kept <em>{kept.length}</em> of {photos.length}.
       </h1>
-      <p className="sub">The best take of every moment. Tap one to drop it.</p>
+      <p className="sub">Tap one to drop it.</p>
       {props.checking && (
         <p className="small">
-          <AiWait>Checking which way is up</AiWait>
+          <AiWait>Straightening</AiWait>
         </p>
       )}
 
@@ -58,12 +57,12 @@ export default function Picks(props: {
       <section className="aside-note">
         {asideList.length > 0 ? (
           <p className="small">
-            Set aside {asideList.length}, never deleted:{' '}
+            Set aside {asideList.length}:{' '}
             {[
-              counts.lookalike && `${counts.lookalike} similar to a photo you kept`,
+              counts.lookalike && `${counts.lookalike} similar`,
               counts.soft && `${counts.soft} blurry or too dark`,
-              counts.eyes && `${counts.eyes} with eyes closed`,
-              counts.dropped && `${counts.dropped} removed by you`,
+              counts.eyes && `${counts.eyes} eyes closed`,
+              counts.dropped && `${counts.dropped} removed`,
             ]
               .filter(Boolean)
               .join(', ')}
@@ -75,7 +74,7 @@ export default function Picks(props: {
         {straightened.length > 0 && <p className="small">{straightened.length} straightened.</p>}
         {asideList.length > 0 && (
           <button className="link" onClick={() => setShowAside(!showAside)}>
-            {showAside ? 'Hide' : 'Review'} the {asideList.length} set aside
+            {showAside ? 'Hide' : 'Show'} set aside
           </button>
         )}
       </section>
@@ -97,7 +96,7 @@ export default function Picks(props: {
           })}
         </div>
       )}
-      {showAside && <p className="small">Tap one to bring it back. A small corner photo is the similar one you kept.</p>}
+      {showAside && <p className="small">Tap one to bring it back.</p>}
     </Shell>
   )
 }

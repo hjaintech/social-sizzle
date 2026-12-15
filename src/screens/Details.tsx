@@ -56,7 +56,7 @@ export default function Details(props: {
   const placeWait = waiting('place') && !typedPlace.trim()
   // stops named by the AI from the map and the photos, still a guess until changed
   const mapWait = waiting('map') && !typedPlace.trim() && !guessed('map')
-  const mapNote = `${placeNames(m).length > 1 ? `${where.sub}. ` : ''}${m.located ? 'A guess from the map and your photos' : 'Recognised in your photos, a guess'}. Tap to change.`
+  const mapNote = `${placeNames(m).length > 1 ? `${where.sub}. ` : ''}${'A guess'}`
   const aiPlace = guessed('place') ? (m.places.find((p) => p.name)?.name ?? '') : ''
   // a venue the AI read off the photos lands in the place field, ready to edit
   useEffect(() => {
@@ -75,15 +75,13 @@ export default function Details(props: {
   }
 
   const days = dayCount(m)
-  const whatSub = m.kind === 'trip' ? `${days} day${days > 1 ? 's' : ''}, ${Math.max(1, m.places.filter((p) => p.name).length)} place${m.places.filter((p) => p.name).length > 1 ? 's' : ''}` : m.kind ? m.name || 'Add a name if it has one' : 'Pick one so the words fit'
+  const whatSub = m.kind === 'trip' ? `${days} day${days > 1 ? 's' : ''}, ${Math.max(1, m.places.filter((p) => p.name).length)} place${m.places.filter((p) => p.name).length > 1 ? 's' : ''}` : m.kind ? m.name : 'Tap to pick'
   const guessNote =
     kindBy === 'you'
       ? ''
       : ai.status === 'working'
         ? ''
-        : kindBy === 'ai'
-          ? `Guessed from your photos${ai.reason ? `: ${ai.reason.charAt(0).toLowerCase()}${ai.reason.slice(1)}` : ''}. Not right? Tap to change.`
-          : 'First guess, from when and where. Not right? Tap to change.'
+        : 'A guess'
 
   return (
     <Shell
@@ -94,7 +92,7 @@ export default function Details(props: {
       footer={
         <>
           <Cta onClick={props.onNext}>Pick a format</Cta>
-          <p className="note">Every question is optional.</p>
+          <p className="note">All optional.</p>
         </>
       }
     >
@@ -104,8 +102,7 @@ export default function Details(props: {
 
       <section className="card">
         <div className="row between">
-          <h2>Read from your photos</h2>
-          <span className="small">Tap a row to fix it</span>
+          <h2>From your photos</h2>
         </div>
 
         <button className="field" onClick={() => setEditWhat(!editWhat)} aria-expanded={editWhat}>
@@ -119,7 +116,7 @@ export default function Details(props: {
             <b>{m.kind ? KIND_LABEL[m.kind] : 'What was this?'}</b>
             <span className="small">{whatSub}</span>
             {kindBy !== 'you' && ai.status === 'working' ? (
-              <AiWait>First guess. Taking a closer look at your photos...</AiWait>
+              <AiWait>Taking a closer look...</AiWait>
             ) : (
               guessNote && (
                 <span className="small" aria-live="polite">
@@ -139,15 +136,15 @@ export default function Details(props: {
                 </Chip>
               ))}
             </div>
-            <input className="input" aria-label="Name, optional" placeholder="Its name, if it has one (optional)" value={m.name} onChange={(e) => set({ name: e.target.value })} />
+            <input className="input" aria-label="Name, optional" placeholder="Name (optional)" value={m.name} onChange={(e) => set({ name: e.target.value })} />
             {ai.status === 'failed' && ai.error && (
               <p className="small" role="status" style={{ margin: 0 }}>
-                AI guess did not work: {ai.error}
+                Guess failed: {ai.error}
               </p>
             )}
             {props.aiOn && (
               <button className="link" style={{ alignSelf: 'flex-start' }} onClick={props.onAskAI} disabled={ai.status === 'working'}>
-                {ai.status === 'working' ? <AiWait>Looking at your photos...</AiWait> : 'Guess again from the photos'}
+                {ai.status === 'working' ? <AiWait>Guessing...</AiWait> : 'Guess again'}
               </button>
             )}
           </div>
@@ -163,11 +160,11 @@ export default function Details(props: {
           <span className="grow stack" style={{ gap: 0 }}>
             <b>{where.main || 'Where was this?'}</b>
             {placeWait ? (
-              <AiWait>Looking for the place in your photos...</AiWait>
+              <AiWait>Finding the place...</AiWait>
             ) : mapWait ? (
-              <AiWait>{m.located ? 'Naming the spots on the map...' : 'Looking for the place in your photos...'}</AiWait>
+              <AiWait>{m.located ? 'Naming the places...' : 'Finding the place...'}</AiWait>
             ) : (
-            <span className="small">{where.main ? (guessed('place') ? 'Read from your photos. Tap to change.' : typedPlace.trim() ? 'Typed by you' : guessed('map') ? mapNote : where.sub) : m.located ? 'These spots are not on my map yet' : 'No location in these photos'}</span>
+            <span className="small">{where.main ? (guessed('place') ? 'A guess' : typedPlace.trim() ? 'Typed by you' : guessed('map') ? mapNote : where.sub) : m.located ? 'Not on the map' : 'No location'}</span>
             )}
           </span>
           <Pencil />
@@ -188,7 +185,7 @@ export default function Details(props: {
         </div>
       </section>
 
-      <p className="eyebrow">{props.aiOn ? '3 quick questions' : "3 things photos can't tell me"}</p>
+      <p className="eyebrow">Quick questions</p>
 
       <div className="stack" role="group" aria-label={q.whoQ} style={{ gap: 6 }}>
         <b>

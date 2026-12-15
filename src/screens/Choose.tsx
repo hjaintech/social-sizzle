@@ -18,7 +18,6 @@ export default function Choose(props: { edit: Edit; frames: number; byId: Map<st
   const shots = edit.chapters.flatMap((c) => c.photoIds)
   const reel = reelShots(edit.chapters, byId, edit.apart)
   const reelClips = reel.filter((s) => byId.get(s[0])?.clip).length
-  const keptClips = shots.filter((id) => byId.get(id)?.clip).length
   const slides = layoutCollage(edit.slides.map((id) => byId.get(id)!), edit.square ? 1080 : 1350).slides
   const postCount = postPicks(edit.slides, (id) => !!byId.get(id)?.clip).length
   const thumb = (id: string | undefined) => (id ? byId.get(id)?.thumb : undefined)
@@ -44,21 +43,15 @@ export default function Choose(props: { edit: Edit; frames: number; byId: Map<st
       label="format"
       onHome={props.onHome}
       onBack={props.onBack}
-      footer={
-        <p className="note">Switch later without redoing your picks.</p>
-      }
     >
       <h1>
         What are we <em>making</em>?
       </h1>
-      <p className="sub">
-        Your {props.kept} pick{props.kept > 1 ? 's' : ''} and their details work for all four. Pick one.
-      </p>
       <nav className="stack" style={{ gap: 12 }} aria-label="Content type">
         {option(
           'reel',
           'Reel',
-          `Vertical video. ${reel.length} shot${reel.length > 1 ? 's' : ''}${reelClips ? `, ${reelClips} of them videos` : ''}, ${clock(timeline(reel, byId).total)}.`,
+          `${reel.length} shot${reel.length > 1 ? 's' : ''}${reelClips ? `, ${reelClips} of them videos` : ''}, ${clock(timeline(reel, byId).total)}.`,
           mini(
             shots[0],
             40,
@@ -70,23 +63,18 @@ export default function Choose(props: { edit: Edit; frames: number; byId: Map<st
             </span>,
           ),
         )}
-        {option('story', 'Story', `Tap-through frames. ${props.frames} frame${props.frames > 1 ? 's' : ''}, a sticker on each.`, mini(shots[1] ?? shots[0], 40, 71))}
+        {option('story', 'Story', `${props.frames} frame${props.frames > 1 ? 's' : ''} with stickers.`, mini(shots[1] ?? shots[0], 40, 71))}
         {option(
           'carousel',
           'Seamless carousel',
-          `Swipe post. One collage of ${edit.slides.length} photos across ${slides} slide${slides > 1 ? 's' : ''}.${stillNote(edit.slides.filter((id) => byId.get(id)?.clip).length)}`,
+          `${edit.slides.length} photos across ${slides} slide${slides > 1 ? 's' : ''}.`,
           <span style={{ position: 'relative', display: 'block', width: 58, height: 60 }}>
             {mini(edit.slides[1] ?? edit.slides[0], 44, 55, null, { position: 'absolute', left: 14, top: 0 })}
             {mini(edit.slides[0], 44, 55, null, { position: 'absolute', left: 0, top: 5 })}
           </span>,
         )}
-        {option('post', 'Post', `One image. A collage of ${postCount} of your picks, 4:5.${keptClips ? ' Videos are left out.' : ''}`, mini(edit.hero, 52, 65))}
+        {option('post', 'Post', `One collage of ${postCount} photos, 4:5.`, mini(edit.hero, 52, 65))}
       </nav>
     </Shell>
   )
-}
-
-/** Carousels are still images: say so when videos are in one. */
-function stillNote(n: number): string {
-  return n ? ` ${n === 1 ? 'A video shows' : `${n} videos show`} as a still frame.` : ''
 }
