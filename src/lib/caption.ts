@@ -87,8 +87,7 @@ export function usedDetails(m: Moment): string[] {
   return [momentTitle(m), whenText(m).replace(` ${a.getFullYear()}`, ''), m.who, m.highlight].filter((s) => s && s.trim())
 }
 
-/** Words that go on story frames, since a story has no caption. */
-export function storyWords(m: Moment): { title: string; closer: string } {
-  const area = areaName(m) || m.name.trim()
-  return { title: momentTitle(m), closer: area ? `Ask me about ${area}` : 'Ask me anything' }
+/** Words on the story's title frame, since a story has no caption. Other frames carry their chapter's sticker. */
+export function storyWords(m: Moment): { title: string } {
+  return { title: momentTitle(m) }
 }

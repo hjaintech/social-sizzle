@@ -2,6 +2,7 @@ import type { GeoPoint, Photo, Turn, TurnBy } from '../types'
 import { measure } from './analyze'
 import { isHeif, readExif, type ExifInfo } from './exif'
 import { checkEyes, EYES_EDGE, SKIN_MIN, skinShare } from './eyes'
+import { embed } from './similar'
 import { heicToJpeg } from './heic'
 import { clipFromFile, isVideo } from './video'
 import { drawTurned, isStraight, orientationHonored, STRAIGHT, tiltFix, turnedSize, type Decoded } from './upright'
@@ -95,6 +96,7 @@ async function build(blob: Blob, img: Decoded, turn: Turn, by: TurnBy, meta: Met
     full.width = full.height = 0
   }
   const f = measure(thumb, thumb.width, thumb.height)
+  f.look = await embed(thumb)
   // closed eyes: the face model needs more pixels than the thumbnail, and runs only for photos with people in them
   const px = thumb.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, thumb.width, thumb.height).data
   if (skinShare(px) >= SKIN_MIN) {

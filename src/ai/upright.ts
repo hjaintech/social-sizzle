@@ -20,7 +20,14 @@ export async function checkUprightWithAI(photos: Photo[], signal?: AbortSignal):
   for (let at = 0; at < photos.length; at += BATCH) {
     if (signal?.aborted) break
     const batch = photos.slice(at, at + BATCH)
-    const parsed = await callAI<{ photos?: Array<{ photo?: number; turn?: number }> }>('upright', { images: batch.map((p) => p.thumb.slice(p.thumb.indexOf(',') + 1)) }, signal)
+    let parsed: { photos?: Array<{ photo?: number; turn?: number }> }
+    try {
+      parsed = await callAI('upright', { images: batch.map((p) => p.thumb.slice(p.thumb.indexOf(',') + 1)) }, signal)
+    } catch (e) {
+      // one failed batch leaves those photos as they are; the rest are still checked
+      if (signal?.aborted) throw e
+      continue
+    }
     for (const r of parsed.photos ?? []) {
       const p = batch[(r.photo ?? 0) - 1]
       const q = Math.round((r.turn ?? 0) / 90) % 4

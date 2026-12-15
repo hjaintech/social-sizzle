@@ -20,6 +20,8 @@ export interface Features {
   colorfulness: number
   /** where the eye goes: a coarse grid over the photo, background near 0 */
   saliency: Saliency
+  /** what the picture shows, as a unit-length vector from the on-device model; missing if it could not run */
+  look?: Float32Array
   /** faces and shut eyes, when the photo looked like it had people in it and the check ran */
   eyes?: Eyes
 }
@@ -150,9 +152,11 @@ export interface Moment {
 export interface Chapter {
   id: string
   title: string
-  /** short text for stickers and slide labels */
+  /** short text for stickers and slide labels; '' for none */
   tag: string
   photoIds: string[]
+  /** the opening best shot and the closing runner-up, which stand alone */
+  role?: 'open' | 'close'
 }
 
 export interface Plan {
