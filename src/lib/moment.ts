@@ -1,7 +1,8 @@
 import type { Kind, Moment, Photo } from '../types'
 import { findPlaces } from './places'
 
-const DAY = 24 * 60 * 60 * 1000
+const HOUR = 60 * 60 * 1000
+const DAY = 24 * HOUR
 
 export const KIND_LABEL: Record<Kind, string> = {
   trip: 'A trip',
@@ -27,11 +28,28 @@ export function detectMoment(kept: Photo[]): Moment {
   const start = sorted[0]?.takenAt ?? Date.now()
   const end = sorted[sorted.length - 1]?.takenAt ?? start
   const places = findPlaces(sorted)
-  const named = places.filter((p) => p.name)
-  // Only a trip can be told from time and place alone. A meal and an event
-  // look the same to a clock and a compass, so those are asked.
-  const kind: Kind | null = named.length >= 2 || end - start >= 1.5 * DAY ? 'trip' : null
+  const kind = guessKind(sorted, places.filter((p) => p.name).length)
   return { kind, name: '', places, located: sorted.filter((p) => p.geo).length, start, end, who: '', highlight: '', voice: 'warm' }
+}
+
+/**
+ * A first guess at the kind from the clock and the map alone. It is only a
+ * starting point: the details screen shows it as a guess and it can be changed
+ * in one tap. A trip is a safe call (several places or several days); the rest
+ * lean on when the photos were taken.
+ */
+export function guessKind(sorted: Photo[], namedPlaces: number): Kind {
+  const start = sorted[0]?.takenAt ?? 0
+  const end = sorted[sorted.length - 1]?.takenAt ?? start
+  const hours = (end - start) / HOUR
+  if (namedPlaces >= 2 || hours >= 36) return 'trip'
+  const h = new Date(start).getHours() + new Date(start).getMinutes() / 60
+  const mealtime = (h >= 7 && h < 10.5) || (h >= 11.5 && h < 15) || (h >= 18 && h < 22.5)
+  if (hours <= 3.5 && mealtime && sorted.length >= 3) return 'meal'
+  const endH = new Date(end).getHours()
+  if ((h >= 20 || endH < 4) && hours >= 1.5) return 'party'
+  if (hours >= 1) return 'event'
+  return 'everyday'
 }
 
 export function placeNames(m: Moment): string[] {

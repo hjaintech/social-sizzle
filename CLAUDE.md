@@ -12,7 +12,7 @@ Photo dump to Instagram post, fully client-side. Vite + React 18 + TypeScript, n
 
 - `Moment` in `src/types.ts` is the one generic unit. Do not add trip-only fields or screens; a new use case is a new `Kind` plus its questions in `src/lib/moment.ts`.
 - Screens 1 to 3 are shared by every format. Format-specific UI lives only in `Arrange.tsx` and `Finish.tsx`.
-- `src/lib/` stays free of React and of network calls. Nothing about the user's photos leaves the device.
+- `src/lib/` stays free of React and of network calls. Nothing about the user's photos leaves the device. The one exception is `src/ai/`: opt-in, only with the user's own API key, sends small previews only, never location.
 - Captions use only fields on `Moment`. Never invent a detail the user did not give or the photos did not carry.
 - UI copy: no emoji, no "trip" wording outside trip-specific data.
 - The app's name lives only in `src/brand.ts`.
