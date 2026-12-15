@@ -84,11 +84,17 @@ function middleware(getKey: () => string): Connect.NextHandleFunction {
       send(res, 200, await route(client, body))
     } catch (e) {
       if (e instanceof BadRequest || e instanceof SyntaxError) return send(res, 400, { error: e.message })
-      const status = (e as { status?: number }).status
-      // pass on what the browser can act on, never the key or Anthropic's raw message
-      const out = status === 401 || status === 403 ? 502 : status === 429 ? 429 : status && status >= 500 ? 503 : 500
-      console.error(`[ai/${path}]`, status ?? '', e instanceof Error ? e.message : e)
-      send(res, out, { error: out === 502 ? 'The server AI key was not accepted' : out === 429 ? 'The AI service is busy. Try again in a minute.' : 'The AI request failed' })
+      const err = e as { status?: number; name?: string; message?: string; error?: { error?: { type?: string; message?: string } } }
+      const status = err.status
+      const apiError = err.error?.error
+      // why it failed, in words safe to show: Anthropic's own error, never the key
+      const why = (apiError?.message ? `${apiError.type ?? 'error'}: ${apiError.message}` : `${err.name ?? 'Error'}: ${err.message ?? String(e)}`).split(key).join('***').slice(0, 300)
+      console.error(`[ai/${path}]`, status ?? '', why)
+      if (status === 401 || status === 403) return send(res, 502, { error: 'The server AI key was not accepted', detail: why })
+      if (status === 429 || status === 529 || (status ?? 0) >= 500) return send(res, 503, { error: 'The AI service is busy. Try again in a minute.', detail: why })
+      if (status) return send(res, 502, { error: 'The AI request was rejected', detail: why })
+      if (/connection|fetch|ENOTFOUND|EAI_AGAIN|ECONN|timed? ?out/i.test(why)) return send(res, 504, { error: 'The server could not reach the AI service', detail: why })
+      send(res, 500, { error: 'The AI request failed', detail: why })
     }
   }
 }
