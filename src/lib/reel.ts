@@ -1,0 +1,77 @@
+import type { Chapter, Photo } from '../types'
+import { LAST_SHOT_MS, SHOT_MS } from './story'
+import { frame, type Framing } from './frame'
+
+/**
+ * A reel shot is one photo, or two wide photos stacked in a split frame.
+ *
+ * A landscape photo in a 9:16 frame either loses most of itself to the crop or
+ * sits small on a blurred fill. Two of them stacked each get a 9:8 half, close
+ * to their own shape, so both fill the screen. Portraits never pair: side by
+ * side, each half would be a thin 9:32 strip.
+ */
+export type Shot = string[]
+
+/** Wider than this (width over height), a photo can share a split shot. */
+const WIDE = 1.15
+
+export const isWide = (p: Pick<Photo, 'width' | 'height'>) => p.width / p.height > WIDE
+
+/**
+ * Cuts the chapters into shots. With `pairWide`, two wide photos next to each
+ * other in the same chapter share a shot. The opening shot (it carries the
+ * title) and the closing shot always stand alone.
+ */
+export function reelShots(chapters: Chapter[], byId: Map<string, Photo>, pairWide: boolean): Shot[] {
+  const all = chapters.flatMap((c) => c.photoIds)
+  const first = all[0]
+  const last = all[all.length - 1]
+  const shots: Shot[] = []
+  for (const c of chapters) {
+    let i = 0
+    while (i < c.photoIds.length) {
+      const a = c.photoIds[i]
+      const b = c.photoIds[i + 1]
+      const pa = byId.get(a)
+      const pb = b ? byId.get(b) : undefined
+      if (pairWide && pa && pb && isWide(pa) && isWide(pb) && a !== first && b !== last) {
+        shots.push([a, b])
+        i += 2
+      } else {
+        shots.push([a])
+        i += 1
+      }
+    }
+  }
+  return shots
+}
+
+/** A split shot holds half again as long, so both photos can be seen. Still on the beat. */
+export const PAIR_MS = SHOT_MS * 1.5
+
+export interface Timeline {
+  starts: number[]
+  lengths: number[]
+  total: number
+}
+
+export function timeline(shots: Shot[]): Timeline {
+  const starts: number[] = []
+  const lengths: number[] = []
+  let t = 0
+  shots.forEach((s, i) => {
+    const len = i === shots.length - 1 ? Math.max(LAST_SHOT_MS, s.length > 1 ? PAIR_MS : 0) : s.length > 1 ? PAIR_MS : SHOT_MS
+    starts.push(t)
+    lengths.push(len)
+    t += len
+  })
+  return { starts, lengths, total: t }
+}
+
+/** Width over height of each half of a split shot in a 9:16 frame, with the gap between them. */
+export const HALF_ASPECT = 9 / 8
+
+/** How each photo of a shot is framed: the full 9:16 frame, or its half of a split. */
+export function shotFramings(shot: Shot, byId: Map<string, Photo>): Framing[] {
+  return shot.map((id) => frame(byId.get(id)!, shot.length > 1 ? HALF_ASPECT : 9 / 16, { allowFit: true }))
+}
