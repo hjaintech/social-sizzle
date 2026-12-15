@@ -35,17 +35,13 @@ export default function Picks(props: {
       step={2}
       label="best shots"
       onHome={props.onHome}
+      onBack={props.onBack}
       footer={
         <>
           <Cta onClick={props.onNext} disabled={!kept.length}>
             Looks right, continue
           </Cta>
-          <p className="note">
-            No review needed.{' '}
-            <button className="link" onClick={props.onBack}>
-              Back
-            </button>
-          </p>
+          <p className="note">No review needed.</p>
         </>
       }
     >
