@@ -18,6 +18,15 @@ export interface Features {
   brightness: number
   /** Hasler-Suesstrunk colorfulness, roughly 0 to 1 */
   colorfulness: number
+  /** where the eye goes: a coarse grid over the photo, background near 0 */
+  saliency: Saliency
+}
+
+/** Row-major grid with the photo's own aspect, `cols` across by `rows` down. */
+export interface Saliency {
+  cols: number
+  rows: number
+  data: Float32Array
 }
 
 export interface Photo {
@@ -97,7 +106,7 @@ export interface Plan {
   shots: string[]
   /** one photo per story frame, with its sticker text */
   frames: Array<{ photoId: string; sticker: string; label: string }>
-  /** carousel slides, cover first */
+  /** photos in the carousel collage, cover first */
   slides: string[]
   /** hero first, then runners-up */
   heroes: string[]

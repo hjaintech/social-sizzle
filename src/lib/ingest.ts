@@ -47,7 +47,7 @@ export async function photoFromBlob(blob: Blob, name: string, fileTime: number, 
     takenAt: exif.takenAt ?? fileTime,
     hasCaptureTime: exif.takenAt !== undefined,
     geo: exif.geo,
-    f: measure(canvas),
+    f: measure(canvas, canvas.width, canvas.height),
   }
 }
 

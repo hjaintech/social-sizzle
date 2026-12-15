@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import type { Format, Photo } from '../types'
 import { clock, reelMs } from '../lib/story'
+import { postShape } from '../lib/frame'
+import { layoutCollage } from '../lib/collage'
 import { Shell } from '../ui'
 import type { Edit } from '../App'
 
@@ -14,6 +16,9 @@ const Chevron = () => (
 export default function Choose(props: { edit: Edit; frames: number; byId: Map<string, Photo>; kept: number; onPick: (f: Format) => void; onBack: () => void; onHome: () => void }) {
   const { edit, byId } = props
   const shots = edit.chapters.flatMap((c) => c.photoIds)
+  const slides = layoutCollage(edit.slides.map((id) => byId.get(id)!), edit.square ? 1080 : 1350).slides
+  const hero = byId.get(edit.hero)
+  const shape = hero ? postShape(hero) : null
   const thumb = (id: string | undefined) => (id ? byId.get(id)?.thumb : undefined)
   const mini = (id: string | undefined, w: number, h: number, extra?: ReactNode, style?: React.CSSProperties) => (
     <span className="mini" style={{ display: 'block', width: w, height: h, ...style }}>
@@ -70,14 +75,14 @@ export default function Choose(props: { edit: Edit; frames: number; byId: Map<st
         {option('story', 'Story', `Tap-through frames. ${props.frames} frame${props.frames > 1 ? 's' : ''}, a sticker on each.`, mini(shots[1] ?? shots[0], 40, 71))}
         {option(
           'carousel',
-          'Carousel',
-          `Swipe post. ${edit.slides.length} slide${edit.slides.length > 1 ? 's' : ''}, cover first.`,
+          'Seamless carousel',
+          `Swipe post. One collage of ${edit.slides.length} photos across ${slides} slide${slides > 1 ? 's' : ''}.`,
           <span style={{ position: 'relative', display: 'block', width: 58, height: 60 }}>
             {mini(edit.slides[1] ?? edit.slides[0], 44, 55, null, { position: 'absolute', left: 14, top: 0 })}
             {mini(edit.slides[0], 44, 55, null, { position: 'absolute', left: 0, top: 5 })}
           </span>,
         )}
-        {option('post', 'Post', 'One photo. Your strongest shot, 4:5.', mini(edit.hero, 52, 65))}
+        {option('post', 'Post', `One photo. Your strongest shot, ${shape?.label ?? '4:5 portrait'}.`, shape && shape.aspect > 1 ? mini(edit.hero, 58, Math.round(58 / shape.aspect)) : mini(edit.hero, 52, 65))}
       </nav>
     </Shell>
   )

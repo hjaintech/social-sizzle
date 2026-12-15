@@ -83,9 +83,9 @@ export function buildPlan(photos: Photo[], curation: Curation, moment: Moment): 
 
   const frames = framesOf(chapters, curation.score)
 
-  // carousel: cover, then the strongest one or two of each chapter, in order
+  // carousel collage: cover, then the strongest few of each chapter, in order
   const slides: string[] = []
-  const room = 10
+  const room = 13
   const perChapter = Math.max(1, Math.floor((room - (closer ? 2 : 1)) / Math.max(1, chapters.length - (closer ? 2 : 1))))
   for (const c of chapters) {
     const top = new Set([...c.photoIds].sort((a, b) => curation.score[b] - curation.score[a]).slice(0, c.title === 'Hook' || c.title === 'Closer' ? 1 : perChapter))

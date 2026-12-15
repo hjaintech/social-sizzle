@@ -144,3 +144,11 @@ textarea.input { padding: 12px 14px; min-height: 132px; resize: vertical; line-h
 .kv b { font-weight: 800; }
 .caption { margin: 0; white-space: pre-line; }
 .error { padding: 10px 12px; background: var(--pink-soft); border: 2px solid var(--ink); border-radius: 12px; font-size: 13px; font-weight: 700; }
+
+/* a photo shown whole inside a box of another shape, on a soft fill of itself */
+.framed { position: absolute; inset: 0; overflow: hidden; display: block; }
+.framed img.fill { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(10px) brightness(0.8); transform: scale(1.2); }
+.framed img.whole { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.strip { overflow-x: auto; border: var(--bw) solid var(--ink); border-radius: 14px; box-shadow: 4px 4px 0 var(--ink); background: var(--paper); -webkit-overflow-scrolling: touch; }
+.strip-labels { display: flex; font-size: 11px; font-weight: 800; color: var(--ink-2); }
+.strip-labels span { flex: none; text-align: center; }

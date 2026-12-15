@@ -1,6 +1,6 @@
 # Social Sizzle
 
-Turn a dump of photos into a finished Instagram reel, story, carousel or post in a few taps.
+Turn a dump of photos into a finished Instagram reel, story, seamless carousel or post in a few taps.
 Everything runs in the browser: no server, no uploads, no accounts.
 
 ## Run it
@@ -17,7 +17,7 @@ Open http://localhost:5183. No photos handy? The first screen has three sample s
 1. **Dump**: add every photo you shot, unsorted.
 2. **Best shots**: lookalikes are grouped and the best of each is kept; blurry and dark shots are set aside. Nothing is deleted.
 3. **Details**: what it was, where and when are read from the photos. Three optional questions add who, the highlight and the voice.
-4. **Format**: reel, story, carousel or post.
+4. **Format**: reel, story, seamless carousel (one collage cut into swipeable slides) or post.
 5. **Arrange**: the layout that format needs (chapters, frames, slides or a hero shot).
 6. **Finish**: export the files, and copy a caption written from the details.
 

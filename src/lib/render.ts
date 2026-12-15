@@ -1,4 +1,5 @@
 import { LAST_SHOT_MS, SHOT_MS, reelMs } from './story'
+import type { Framing } from './frame'
 
 const INK = '#17131c'
 const FONT = "'Bricolage Grotesque', system-ui, sans-serif"
@@ -18,16 +19,58 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
   return hit
 }
 
-/** Fills the box with the image, cropping the overflow evenly (CSS object-fit: cover). */
-export function drawCover(ctx: CanvasRenderingContext2D, img: CanvasImageSource & { width: number; height: number }, x: number, y: number, w: number, h: number, zoom = 1) {
-  const scale = Math.max(w / img.width, h / img.height) * zoom
-  const dw = img.width * scale
-  const dh = img.height * scale
+type Drawable = CanvasImageSource & { width: number; height: number }
+
+const softCache = new WeakMap<object, HTMLCanvasElement>()
+
+/** A tiny copy of the image; scaled back up it reads as a heavy blur, in every browser. */
+function soft(img: Drawable): HTMLCanvasElement {
+  let c = softCache.get(img)
+  if (!c) {
+    c = document.createElement('canvas')
+    const s = 18 / Math.max(img.width, img.height)
+    c.width = Math.max(2, Math.round(img.width * s))
+    c.height = Math.max(2, Math.round(img.height * s))
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+    softCache.set(img, c)
+  }
+  return c
+}
+
+/**
+ * Draws `img` into the box as `framing` says: its crop filling the box, or the
+ * whole photo on a blurred fill of itself. `zoom` above 1 pushes in toward the
+ * middle of what is shown, for the reel's slow moves.
+ */
+export function drawFramed(ctx: CanvasRenderingContext2D, img: Drawable, framing: Framing, x: number, y: number, w: number, h: number, zoom = 1) {
   ctx.save()
   ctx.beginPath()
   ctx.rect(x, y, w, h)
   ctx.clip()
-  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh)
+  if (framing.mode === 'cover') {
+    const c = framing.crop
+    const cw = (c.w * img.width) / zoom
+    const ch = (c.h * img.height) / zoom
+    const cx = (c.x + c.w / 2) * img.width
+    const cy = (c.y + c.h / 2) * img.height
+    // the crop is chosen for this box's shape; tiny rounding drift is absorbed by cover scaling
+    const scale = Math.max(w / cw, h / ch)
+    const sw = w / scale
+    const sh = h / scale
+    ctx.drawImage(img, cx - sw / 2, cy - sh / 2, sw, sh, x, y, w, h)
+  } else {
+    const fill = soft(img)
+    const cover = Math.max(w / fill.width, h / fill.height) * 1.1
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(fill, x + (w - fill.width * cover) / 2, y + (h - fill.height * cover) / 2, fill.width * cover, fill.height * cover)
+    ctx.fillStyle = 'rgba(23, 19, 28, 0.28)'
+    ctx.fillRect(x, y, w, h)
+    const s = Math.min(w / img.width, h / img.height) * zoom
+    const dw = img.width * s
+    const dh = img.height * s
+    ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh)
+  }
   ctx.restore()
 }
 
@@ -48,7 +91,7 @@ export interface Overlay {
   sticker?: string
 }
 
-function drawOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, o: Overlay) {
+export function drawOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, o: Overlay) {
   const u = w / 1080
   if (o.title) {
     const bandH = 150 * u
@@ -81,7 +124,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, o: Ove
 }
 
 /** One finished image at export size: a story frame, a carousel slide or a post. */
-export async function renderStill(url: string, w: number, h: number, overlay: Overlay = {}): Promise<Blob> {
+export async function renderStill(url: string, framing: Framing, w: number, h: number, overlay: Overlay = {}): Promise<Blob> {
   const img = await loadImage(url)
   await document.fonts?.ready
   const canvas = document.createElement('canvas')
@@ -90,8 +133,12 @@ export async function renderStill(url: string, w: number, h: number, overlay: Ov
   const ctx = canvas.getContext('2d')!
   ctx.fillStyle = INK
   ctx.fillRect(0, 0, w, h)
-  drawCover(ctx, img, 0, 0, w, h)
+  drawFramed(ctx, img, framing, 0, 0, w, h)
   drawOverlay(ctx, w, h, overlay)
+  return toJpeg(canvas)
+}
+
+export function toJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Export failed'))), 'image/jpeg', 0.92))
 }
 
@@ -127,7 +174,7 @@ export async function shareOrDownload(files: Array<{ blob: Blob; name: string }>
 const FADE_MS = 320
 
 /** Draws the reel at time `t`: slow push in or out on each shot, a short dissolve between shots. */
-export function drawReel(ctx: CanvasRenderingContext2D, imgs: HTMLImageElement[], t: number, w: number, h: number, title: string) {
+export function drawReel(ctx: CanvasRenderingContext2D, imgs: HTMLImageElement[], framings: Framing[], t: number, w: number, h: number, title: string) {
   ctx.fillStyle = INK
   ctx.fillRect(0, 0, w, h)
   if (!imgs.length) return
@@ -140,11 +187,11 @@ export function drawReel(ctx: CanvasRenderingContext2D, imgs: HTMLImageElement[]
     const p = Math.max(0, Math.min(1, at / len))
     return index % 2 === 0 ? 1 + 0.08 * p : 1.08 - 0.08 * p
   }
-  drawCover(ctx, imgs[i], 0, 0, w, h, zoomAt(i, time - start, length))
+  drawFramed(ctx, imgs[i], framings[i], 0, 0, w, h, zoomAt(i, time - start, length))
   const left = start + length - time
   if (i < imgs.length - 1 && left < FADE_MS) {
     ctx.globalAlpha = 1 - left / FADE_MS
-    drawCover(ctx, imgs[i + 1], 0, 0, w, h, zoomAt(i + 1, -left, SHOT_MS))
+    drawFramed(ctx, imgs[i + 1], framings[i + 1], 0, 0, w, h, zoomAt(i + 1, -left, SHOT_MS))
     ctx.globalAlpha = 1
   }
   if (i === 0 && title) {
@@ -166,7 +213,7 @@ export function reelMime(): { mime: string; ext: string } | null {
 }
 
 /** Records the reel in real time from a canvas. A 26 second reel takes 26 seconds. */
-export async function recordReel(urls: string[], title: string, onProgress: (p: number) => void): Promise<{ blob: Blob; ext: string }> {
+export async function recordReel(urls: string[], framings: Framing[], title: string, onProgress: (p: number) => void): Promise<{ blob: Blob; ext: string }> {
   const type = reelMime()
   if (!type) throw new Error('This browser cannot record video.')
   const imgs = await Promise.all(urls.map(loadImage))
@@ -180,14 +227,14 @@ export async function recordReel(urls: string[], title: string, onProgress: (p: 
   const chunks: Blob[] = []
   recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data)
   const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
-  drawReel(ctx, imgs, 0, canvas.width, canvas.height, title)
+  drawReel(ctx, imgs, framings, 0, canvas.width, canvas.height, title)
   recorder.start(250)
   const t0 = performance.now()
   await new Promise<void>((resolve) => {
     // setTimeout, not requestAnimationFrame: the recording must keep going in a background tab
     const tick = () => {
       const t = performance.now() - t0
-      drawReel(ctx, imgs, t, canvas.width, canvas.height, title)
+      drawReel(ctx, imgs, framings, t, canvas.width, canvas.height, title)
       onProgress(Math.min(1, t / total))
       if (t >= total) resolve()
       else setTimeout(tick, 1000 / 30)

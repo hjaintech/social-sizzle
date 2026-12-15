@@ -153,7 +153,7 @@ export default function Dump(props: { photos: Photo[]; onPhotos: (p: Photo[]) =>
             <span className="num" style={{ background: 'var(--lilac)' }}>
               3
             </span>
-            Builds a reel, story, carousel or post
+            Builds a reel, story, seamless carousel or post
           </li>
         </ol>
       </section>

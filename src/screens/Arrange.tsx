@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Format, Photo } from '../types'
 import { drawReel, loadImage } from '../lib/render'
+import { frame, postShape } from '../lib/frame'
+import { layoutCollage } from '../lib/collage'
 import { clock, reelMs } from '../lib/story'
-import { Cta, Seg, Shell, Thumb } from '../ui'
+import { CollageView, Cta, Framed, Seg, Shell, Thumb } from '../ui'
 import type { Edit } from '../App'
 
-const LABEL: Record<Format, string> = { reel: 'reel', story: 'story', carousel: 'carousel', post: 'post' }
+const LABEL: Record<Format, string> = { reel: 'reel', story: 'story', carousel: 'seamless carousel', post: 'post' }
 
 /** Screen 5. One component, four bodies: the layout each format needs before it is finished. */
 export default function Arrange(props: {
@@ -22,6 +24,7 @@ export default function Arrange(props: {
 }) {
   const { format, edit, byId } = props
   const shots = edit.chapters.flatMap((c) => c.photoIds)
+  const collage = useMemo(() => layoutCollage(edit.slides.map((id) => byId.get(id)!), edit.square ? 1080 : 1350), [edit.slides, edit.square, byId])
 
   function moveChapter(index: number, delta: number) {
     const next = [...edit.chapters]
@@ -84,11 +87,11 @@ export default function Arrange(props: {
         In <em>story</em> order.
       </>
     )
-    sub = 'Strongest shot opens, then the story in order. Each shot holds about 2 seconds.'
+    sub = 'Strongest shot opens, then the story in order. Each shot holds about 2 seconds. Wide shots stay wide.'
     note = `${shots.length} shots · ${clock(reelMs(shots.length))} · 9:16 reel`
     body = (
       <>
-        <ReelPreview urls={shots.map((id) => byId.get(id)!.url)} title={props.title} />
+        <ReelPreview photos={shots.map((id) => byId.get(id)!)} title={props.title} />
         {chapters}
       </>
     )
@@ -107,7 +110,7 @@ export default function Arrange(props: {
           {props.frames.map((f, i) => (
             <figure className="frame" key={f.photoId + i}>
               <div className="box">
-                <img src={byId.get(f.photoId)?.thumb} alt="" />
+                {byId.get(f.photoId) && <Framed photo={byId.get(f.photoId)!} aspect={9 / 16} allowFit />}
                 <span className="sticker">{i === 0 ? props.title : f.sticker}</span>
               </div>
               <figcaption>{f.label}</figcaption>
@@ -120,37 +123,35 @@ export default function Arrange(props: {
   } else if (format === 'carousel') {
     heading = (
       <>
-        {edit.slides.length} <em>slides</em>.
+        One <em>collage</em>, {collage.slides} slides.
       </>
     )
-    sub = 'Cover first, then the story in order. Tap a slide to take it out.'
-    note = `${edit.slides.length} slides · ${edit.square ? '1:1 square' : '4:5 portrait'}`
-    const cover = byId.get(edit.slides[0])
+    sub = 'Your photos laid out as one piece, then cut into slides. Swipe and they carry across. Tap a photo below to take it out.'
+    note = `${collage.slides} slides · ${edit.slides.length} photos · ${edit.square ? '1:1 square' : '4:5 portrait'}`
+    const previewH = 190
+    const slideW = (collage.slideW * previewH) / collage.slideH
     body = (
       <>
-        <section className="row" style={{ gap: 14 }}>
-          <div className="phone" style={{ flex: 'none', width: 160, height: edit.square ? 160 : 200, alignSelf: 'auto' }}>
-            {cover && <img src={cover.thumb} alt="Cover slide" />}
-            <span className="band">{props.title}</span>
+        <div className="strip">
+          <CollageView collage={collage} byId={byId} title={props.title} height={previewH} cuts />
+          <div className="strip-labels">
+            {Array.from({ length: collage.slides }, (_, i) => (
+              <span key={i} style={{ width: slideW }}>
+                {i === 0 ? '1 · cover' : i + 1}
+              </span>
+            ))}
           </div>
-          <div className="grow stack">
-            <div>
-              <div style={{ fontWeight: 800, fontSize: 17 }}>Slide 1 · cover</div>
-              <div className="small">Strongest shot, with the title on it.</div>
-            </div>
-            <Seg label="Slide shape" value={edit.square ? 'square' : 'tall'} options={[['tall', '4:5'], ['square', '1:1']]} onChange={(v) => props.onEdit({ ...edit, square: v === 'square' })} />
-          </div>
-        </section>
-        <p className="eyebrow">Slides 2 to {edit.slides.length}, in story order</p>
+        </div>
+        <Seg label="Slide shape" value={edit.square ? 'square' : 'tall'} options={[['tall', '4:5'], ['square', '1:1']]} onChange={(v) => props.onEdit({ ...edit, square: v === 'square' })} />
+        <p className="eyebrow">In the collage, cover first</p>
         <div className="grid" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
-          {edit.slides.slice(1).map((id, i) => (
+          {edit.slides.map((id, i) => (
             <Thumb
               key={id}
               photo={byId.get(id)!}
-              ratio={edit.square ? '1 / 1' : '4 / 5'}
-              badge={String(i + 2)}
-              label={`Remove slide ${i + 2}`}
-              onClick={() => edit.slides.length > 2 && props.onEdit({ ...edit, slides: edit.slides.filter((s) => s !== id) })}
+              badge={i === 0 ? 'Cover' : String(i + 1)}
+              label={i === 0 ? 'Cover photo' : `Take photo ${i + 1} out`}
+              onClick={() => i > 0 && edit.slides.length > 2 && props.onEdit({ ...edit, slides: edit.slides.filter((s) => s !== id) })}
             />
           ))}
         </div>
@@ -162,20 +163,22 @@ export default function Arrange(props: {
         One <em>hero</em> shot.
       </>
     )
-    sub = 'Picked for sharpness and color. Tap a runner-up to use it instead.'
-    note = '1 photo · 4:5 portrait'
+    sub = 'Picked for sharpness and color, kept in its own shape. Tap a runner-up to use it instead.'
     const hero = byId.get(edit.hero)
+    const shape = hero ? postShape(hero) : null
+    note = `1 photo · ${shape?.label ?? '4:5 portrait'}`
+    const boxW = shape && shape.aspect > 1 ? 260 : 208
     body = (
       <>
-        <div className="phone" style={{ width: 208, height: 260 }}>
-          {hero && <img src={hero.thumb} alt="Your post" />}
+        <div className="phone" style={{ width: boxW, height: Math.round(boxW / (shape?.aspect ?? 0.8)) }}>
+          {hero && shape && <Framed photo={hero} aspect={shape.aspect} alt="Your post" />}
         </div>
         <p className="eyebrow">
           Hero and {Math.max(0, props.heroes.length - 1)} runner{props.heroes.length - 1 === 1 ? '' : 's'}-up
         </p>
         <div className="grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
           {props.heroes.map((id) => (
-            <Thumb key={id} photo={byId.get(id)!} ratio="4 / 5" on={edit.hero === id} off={edit.hero !== id} label="Use this photo" onClick={() => props.onEdit({ ...edit, hero: id })} />
+            <Thumb key={id} photo={byId.get(id)!} on={edit.hero === id} off={edit.hero !== id} label="Use this photo" onClick={() => props.onEdit({ ...edit, hero: id })} />
           ))}
         </div>
       </>
@@ -207,23 +210,24 @@ export default function Arrange(props: {
 }
 
 /** A looping, muted preview drawn with the same code that exports the reel. */
-function ReelPreview(props: { urls: string[]; title: string }) {
+function ReelPreview(props: { photos: Photo[]; title: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [playing, setPlaying] = useState(true)
-  const key = props.urls.join('|')
+  const key = props.photos.map((p) => p.id).join('|')
   useEffect(() => {
     let raf = 0
     let alive = true
     const canvas = ref.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')!
-    void Promise.all(props.urls.map(loadImage)).then((imgs) => {
+    const framings = props.photos.map((p) => frame(p, 9 / 16, { allowFit: true }))
+    void Promise.all(props.photos.map((p) => loadImage(p.url))).then((imgs) => {
       if (!alive) return
       const total = reelMs(imgs.length)
       const t0 = performance.now()
       const tick = () => {
         if (!alive) return
-        drawReel(ctx, imgs, playing ? (performance.now() - t0) % total : 0, canvas.width, canvas.height, props.title)
+        drawReel(ctx, imgs, framings, playing ? (performance.now() - t0) % total : 0, canvas.width, canvas.height, props.title)
         if (playing) raf = requestAnimationFrame(tick)
       }
       tick()

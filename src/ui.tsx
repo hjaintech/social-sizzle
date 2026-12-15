@@ -1,6 +1,9 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { APP_NAME } from './brand'
 import type { Photo } from './types'
+import { frame, objectPosition } from './lib/frame'
+import { drawCollage, type Collage } from './lib/collage'
+import { loadImage } from './lib/render'
 
 export const Check = () => (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#17131c" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -71,7 +74,7 @@ export function Seg<T extends string>(props: { value: T; options: Array<[T, stri
 export function Thumb(props: { photo: Photo; on?: boolean; off?: boolean; badge?: string; onClick?: () => void; label?: string; ratio?: string }) {
   const body = (
     <>
-      <img src={props.photo.thumb} alt={props.onClick ? '' : props.photo.name} />
+      <Framed photo={props.photo} aspect={ratioOf(props.ratio)} alt={props.onClick ? '' : props.photo.name} />
       {props.on && (
         <span className="tick">
           <Check />
@@ -90,5 +93,78 @@ export function Thumb(props: { photo: Photo; on?: boolean; off?: boolean; badge?
     <div className={cls} style={style}>
       {body}
     </div>
+  )
+}
+
+function ratioOf(ratio: string | undefined): number {
+  const [w, h] = (ratio ?? '1 / 1').split('/').map((v) => parseFloat(v))
+  return w > 0 && h > 0 ? w / h : 1
+}
+
+/**
+ * A photo inside a box of `aspect`, framed the way the export frames it:
+ * cropped around the subject, or with `allowFit`, shown whole on a soft fill.
+ * The box itself sets the size; this fills it.
+ */
+export function Framed(props: { photo: Photo; aspect: number; allowFit?: boolean; alt?: string }) {
+  const f = frame(props.photo, props.aspect, { allowFit: props.allowFit })
+  if (f.mode === 'cover') return <img src={props.photo.thumb} alt={props.alt ?? ''} style={{ objectPosition: objectPosition(f) }} />
+  return (
+    <span className="framed">
+      <img className="fill" src={props.photo.thumb} alt="" aria-hidden="true" />
+      <img className="whole" src={props.photo.thumb} alt={props.alt ?? ''} />
+    </span>
+  )
+}
+
+/** The carousel collage drawn from thumbnails: the whole strip, or one slide of it. */
+export function CollageView(props: { collage: Collage; byId: Map<string, Photo>; title: string; height: number; slide?: number; cuts?: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const c = props.collage
+  const one = props.slide !== undefined
+  const fullW = (one ? 1 : c.slides) * c.slideW
+  const scale = props.height / c.slideH
+  const dpr = Math.min(2, window.devicePixelRatio || 1)
+  const key = c.tiles.map((t) => `${t.id}:${Math.round(t.x)}:${Math.round(t.w)}:${Math.round(t.h)}`).join('|') + c.slideH
+  useEffect(() => {
+    let alive = true
+    const canvas = ref.current
+    if (!canvas) return
+    void Promise.all(c.tiles.map((t) => loadImage(props.byId.get(t.id)!.thumb).then((img) => [t.id, img] as const))).then((pairs) => {
+      if (!alive) return
+      const ctx = canvas.getContext('2d')!
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      const from = one ? props.slide! * c.slideW : 0
+      drawCollage(ctx, c, new Map(pairs), { title: props.title, scale: scale * dpr, fromX: from, width: fullW })
+      if (props.cuts && !one) {
+        ctx.save()
+        ctx.strokeStyle = '#17131c'
+        ctx.setLineDash([4 * dpr, 4 * dpr])
+        ctx.lineWidth = 1.5 * dpr
+        for (let k = 1; k < c.slides; k++) {
+          const x = Math.round(k * c.slideW * scale * dpr) + 0.5
+          ctx.beginPath()
+          ctx.moveTo(x, 0)
+          ctx.lineTo(x, canvas.height)
+          ctx.stroke()
+        }
+        ctx.restore()
+      }
+    })
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, props.title, props.slide, props.cuts, props.height])
+  return (
+    <canvas
+      ref={ref}
+      width={Math.round(fullW * scale * dpr)}
+      height={Math.round(props.height * dpr)}
+      style={{ display: 'block', width: Math.round(fullW * scale), height: props.height }}
+      role="img"
+      aria-label={one ? `Seamless carousel, slide ${props.slide! + 1}` : `Seamless carousel collage across ${c.slides} slides`}
+    />
   )
 }
