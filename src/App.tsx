@@ -87,7 +87,8 @@ export default function App() {
     turnQueue.current = turnQueue.current.then(async () => {
       const p = photosRef.current.find((x) => x.id === id)
       const t = p && next(p)
-      if (!p || !t) return
+      // a clip plays as the phone filmed it; its still is not turned on its own
+      if (!p || !t || p.clip) return
       try {
         const np = await turnPhoto(p, t, by)
         photosRef.current = photosRef.current.map((x) => (x.id === id ? np : x))
@@ -101,7 +102,7 @@ export default function App() {
   // with AI on for this app, new photos get the AI check for sideways shots
   useEffect(() => {
     if (!aiOn) return
-    const todo = photos.filter((p) => !uprightSeen.current.has(p.id) && p.upright?.by !== 'you')
+    const todo = photos.filter((p) => !p.clip && !uprightSeen.current.has(p.id) && p.upright?.by !== 'you')
     if (!todo.length) return
     todo.forEach((p) => uprightSeen.current.add(p.id))
     uprightRun.current ??= new AbortController()
@@ -248,6 +249,7 @@ export default function App() {
   function restart() {
     photos.forEach((p) => {
       URL.revokeObjectURL(p.url)
+      if (p.clip) URL.revokeObjectURL(p.clip.src)
       if (p.upright && p.upright.original !== p.url) URL.revokeObjectURL(p.upright.original)
     })
     uprightRun.current?.abort()

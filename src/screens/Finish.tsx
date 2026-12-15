@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Format, Moment, Photo, Voice } from '../types'
 import { hashtags, storyWords, usedDetails, writeCaption } from '../lib/caption'
-import { download, loadImage, recordReel, reelPlan, renderStill, toJpeg, unlockAudio, type ReelPlan } from '../lib/render'
+import { download, loadImage, recordReel, recordStoryClip, reelPlan, renderStill, toJpeg, unlockAudio, type ReelPlan } from '../lib/render'
 import { frame, postShape } from '../lib/frame'
 import { drawCollage, layoutCollage } from '../lib/collage'
 import { clock } from '../lib/story'
@@ -34,7 +34,7 @@ export default function Finish(props: {
   const { format, edit, moment, byId } = props
   const shots = edit.chapters.flatMap((c) => c.photoIds)
   const reel = useMemo(() => reelShots(edit.chapters, byId, edit.pairWide), [edit.chapters, edit.pairWide, byId])
-  const tl = useMemo(() => timeline(reel), [reel])
+  const tl = useMemo(() => timeline(reel, byId), [reel, byId])
   const withMusic = edit.music.kind !== 'none'
   const generated = writeCaption(moment, moment.voice)
   // with AI available the words are written by it straight away; the written
@@ -127,7 +127,7 @@ export default function Finish(props: {
         const out = await recordReel(
           reel.map((s) => {
             const framings = shotFramings(s, byId)
-            return s.map((id, j) => ({ url: url(id), framing: framings[j] }))
+            return s.map((id, j) => ({ url: url(id), framing: framings[j], clip: photo(id).clip }))
           }),
           tl,
           props.title,
@@ -143,7 +143,14 @@ export default function Finish(props: {
           const f = props.frames[i]
           const last = i === props.frames.length - 1 && props.frames.length > 2
           const overlay = i === 0 ? { title: storyText.title } : { sticker: last ? storyText.closer : stickerAt(i) }
-          files.push({ blob: await renderStill(url(f.photoId), tall(f.photoId), 1080, 1920, overlay), name: `story-${i + 1}.jpg` })
+          const clip = photo(f.photoId).clip
+          // a clip's frame plays as a short video, where this browser can record one
+          if (clip && (await reelPlan(false)) !== null) {
+            const v = await recordStoryClip(url(f.photoId), clip, tall(f.photoId), overlay, (p) => setBusy((i + p) / props.frames.length))
+            files.push({ blob: v.blob, name: `story-${i + 1}.${v.ext}` })
+          } else {
+            files.push({ blob: await renderStill(url(f.photoId), tall(f.photoId), 1080, 1920, overlay), name: `story-${i + 1}.jpg` })
+          }
           setBusy((i + 1) / props.frames.length)
         }
       } else if (format === 'carousel') {
@@ -278,12 +285,13 @@ export default function Finish(props: {
     }
   }
 
+  const storyClips = props.frames.filter((f) => byId.get(f.photoId)?.clip).length
   const cover = byId.get(format === 'post' ? edit.hero : format === 'carousel' ? edit.slides[0] : format === 'story' ? props.frames[0]?.photoId : shots[0])
   const meta: Record<Format, { heading: string; title: string; desc: string; save: string; w: number; h: number }> = {
     reel: { heading: 'Ready to', title: `Reel · ${clock(tl.total)}`, desc: `${reel.length} shots in ${edit.chapters.length} chapters, ${withMusic ? `with ${musicLabel(edit.music)}` : 'no music'}`, save: 'Save reel', w: 96, h: 170 },
-    story: { heading: 'Story,', title: `Story · ${props.frames.length} frames`, desc: '5 s each, stickers on', save: `Save ${props.frames.length} frames`, w: 96, h: 170 },
+    story: { heading: 'Story,', title: `Story · ${props.frames.length} frames`, desc: storyClips ? `Stickers on. ${storyClips} frame${storyClips > 1 ? 's play' : ' plays'} as a short clip` : '5 s each, stickers on', save: `Save ${props.frames.length} frames`, w: 96, h: 170 },
     carousel: { heading: 'Carousel,', title: `Seamless carousel · ${collage.slides} slides`, desc: `One collage across the slides, ${edit.square ? '1:1' : '4:5'}, cover carries the title`, save: `Save ${collage.slides} slides`, w: 96, h: edit.square ? 96 : 120 },
-    post: { heading: 'Post,', title: `Photo post · ${shape.label}`, desc: 'Your hero shot, in its own shape', save: 'Save photo', w: shape.aspect > 1 ? 120 : 96, h: Math.round((shape.aspect > 1 ? 120 : 96) / shape.aspect) },
+    post: { heading: 'Post,', title: `Photo post · ${shape.label}`, desc: photo(edit.hero).clip ? 'A still from your clip, in its own shape' : 'Your hero shot, in its own shape', save: 'Save photo', w: shape.aspect > 1 ? 120 : 96, h: Math.round((shape.aspect > 1 ? 120 : 96) / shape.aspect) },
   }
   const m = meta[format]
   const noun = m.save.replace(/^Save /, '')

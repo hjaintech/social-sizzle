@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Format, Photo } from '../types'
-import { clock, reelMs } from '../lib/story'
+import { clock } from '../lib/story'
+import { reelShots, timeline } from '../lib/reel'
 import { postShape } from '../lib/frame'
 import { layoutCollage } from '../lib/collage'
 import { Shell } from '../ui'
@@ -16,6 +17,8 @@ const Chevron = () => (
 export default function Choose(props: { edit: Edit; frames: number; byId: Map<string, Photo>; kept: number; onPick: (f: Format) => void; onBack: () => void; onHome: () => void }) {
   const { edit, byId } = props
   const shots = edit.chapters.flatMap((c) => c.photoIds)
+  const reel = reelShots(edit.chapters, byId, edit.pairWide)
+  const reelClips = reel.filter((s) => byId.get(s[0])?.clip).length
   const slides = layoutCollage(edit.slides.map((id) => byId.get(id)!), edit.square ? 1080 : 1350).slides
   const hero = byId.get(edit.hero)
   const shape = hero ? postShape(hero) : null
@@ -56,7 +59,7 @@ export default function Choose(props: { edit: Edit; frames: number; byId: Map<st
         {option(
           'reel',
           'Reel',
-          `Vertical video. ${shots.length} shot${shots.length > 1 ? 's' : ''}, ${clock(reelMs(shots.length))}.`,
+          `Vertical video. ${reel.length} shot${reel.length > 1 ? 's' : ''}${reelClips ? `, ${reelClips} of them clips` : ''}, ${clock(timeline(reel, byId).total)}.`,
           mini(
             shots[0],
             40,

@@ -33,11 +33,12 @@ export function curate(photos: Photo[]): Curation {
   const byTime = [...photos].sort((a, b) => a.takenAt - b.takenAt)
   const n = byTime.length
 
-  // quality score, relative to this set
-  const sharpRef = percentile(byTime.map((p) => p.f.sharpness), 0.9) || 1
+  // quality score, relative to this set; a video frame is softer than a
+  // photo, so clips are judged against clips
+  const sharpRef = new Map([false, true].map((clip) => [clip, percentile(byTime.filter((p) => !!p.clip === clip).map((p) => p.f.sharpness), 0.9) || 1]))
   const score: Record<string, number> = {}
   for (const p of byTime) {
-    const sharp = Math.min(1, p.f.sharpness / sharpRef)
+    const sharp = Math.min(1, p.f.sharpness / sharpRef.get(!!p.clip)!)
     const exposure = 1 - Math.min(1, Math.abs(p.f.brightness - 0.5) * 2)
     score[p.id] = 0.6 * sharp + 0.25 * p.f.colorfulness + 0.15 * exposure
   }
@@ -47,6 +48,8 @@ export function curate(photos: Photo[]): Curation {
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])))
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
+      // a clip and a photo of the same scene both earn their place: one moves
+      if (!byTime[i].clip !== !byTime[j].clip) continue
       const bits = hamming(byTime[i].f.hash, byTime[j].f.hash)
       const closeInTime = byTime[j].takenAt - byTime[i].takenAt <= NEAR_MS
       if (bits <= SAME_BITS || (bits <= NEAR_BITS && closeInTime)) parent[find(j)] = find(i)
@@ -71,12 +74,16 @@ export function curate(photos: Photo[]): Curation {
   }
 
   // blurry, dark or everyone blinked, judged against the rest of the set
-  const sharpMedian = percentile(candidates.map((p) => p.f.sharpness), 0.5)
+  const sharpMedian = new Map([false, true].map((clip) => [clip, percentile(candidates.filter((p) => !!p.clip === clip).map((p) => p.f.sharpness), 0.5)]))
+  const clipCount = candidates.filter((p) => p.clip).length
   const flagged = new Map<string, AsideReason>()
   for (const p of candidates) {
+    const median = sharpMedian.get(!!p.clip)!
     if (p.f.brightness < 0.1) flagged.set(p.id, 'dark')
-    else if (sharpMedian > 0 && p.f.sharpness < sharpMedian * 0.18) flagged.set(p.id, 'blurry')
-    else if (allBlinked(p)) flagged.set(p.id, 'eyes')
+    // with only a clip or two there is nothing fair to compare against
+    else if (median > 0 && (!p.clip || clipCount >= 3) && p.f.sharpness < median * 0.18) flagged.set(p.id, 'blurry')
+    // a clip runs a few seconds: one blink in its still does not sink it
+    else if (!p.clip && allBlinked(p)) flagged.set(p.id, 'eyes')
   }
   // never flag the whole set away
   if (flagged.size < candidates.length) {

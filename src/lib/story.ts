@@ -1,5 +1,6 @@
 import type { Chapter, Curation, Moment, Photo, Plan } from '../types'
 import { dayCount, momentTitle } from './moment'
+import { hamming } from './analyze'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -83,12 +84,17 @@ export function buildPlan(photos: Photo[], curation: Curation, moment: Moment): 
 
   const frames = framesOf(chapters, curation.score)
 
-  // carousel collage: cover, then the strongest few of each chapter, in order
+  // carousel collage: cover, then the strongest few of each chapter, in order.
+  // Photos come before clips there (a clip's still is a video frame), and a
+  // clip's still that repeats a photo already in is left out.
+  const isClip = (id: string) => !!byId.get(id)?.clip
+  const stillFirst = (a: string, b: string) => Number(isClip(a)) - Number(isClip(b)) || curation.score[b] - curation.score[a]
   const slides: string[] = []
   const room = 13
   const perChapter = Math.max(1, Math.floor((room - (closer ? 2 : 1)) / Math.max(1, chapters.length - (closer ? 2 : 1))))
   for (const c of chapters) {
-    const top = new Set([...c.photoIds].sort((a, b) => curation.score[b] - curation.score[a]).slice(0, c.title === 'Hook' || c.title === 'Closer' ? 1 : perChapter))
+    const pool = c.photoIds.filter((id) => !isClip(id) || !c.photoIds.some((o) => !isClip(o) && hamming(byId.get(o)!.f.hash, byId.get(id)!.f.hash) <= 10))
+    const top = new Set([...(pool.length ? pool : c.photoIds)].sort(stillFirst).slice(0, c.title === 'Hook' || c.title === 'Closer' ? 1 : perChapter))
     for (const id of c.photoIds) if (top.has(id) && slides.length < room) slides.push(id)
   }
 
@@ -97,7 +103,8 @@ export function buildPlan(photos: Photo[], curation: Curation, moment: Moment): 
     shots: chapters.flatMap((c) => c.photoIds),
     frames,
     slides,
-    heroes: ranked.slice(0, 4).map((p) => p.id),
+    // a post is one still: photos first, a clip's frame only when there are too few
+    heroes: [...ranked.filter((p) => !p.clip), ...ranked.filter((p) => p.clip)].slice(0, 4).map((p) => p.id),
     title,
   }
 }

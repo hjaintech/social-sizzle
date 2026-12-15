@@ -103,7 +103,7 @@ export default function Picks(props: {
       <div className="grid" style={{ gridTemplateColumns: 'repeat(6, minmax(0, 1fr))' }}>
         {kept.map((p) =>
           turning ? (
-            <Thumb key={p.id} photo={p} label={`Turn ${p.name} a quarter clockwise`} onClick={() => props.onTurn(p.id, (x) => ({ ...turnOf(x), quarter: turnOf(x).quarter + 1 }))} />
+            <Thumb key={p.id} photo={p} off={!!p.clip} label={p.clip ? `${p.name} is a clip and plays as filmed` : `Turn ${p.name} a quarter clockwise`} onClick={() => props.onTurn(p.id, (x) => ({ ...turnOf(x), quarter: turnOf(x).quarter + 1 }))} />
           ) : (
             <Thumb key={p.id} photo={p} label={`Drop ${p.name}`} onClick={() => props.onChange(togglePhoto(curation, photos, p.id))} />
           ),

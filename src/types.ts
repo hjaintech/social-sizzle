@@ -38,10 +38,21 @@ export interface Saliency {
   data: Float32Array
 }
 
+/** The playable part of a video from the dump. Times are seconds into the file. */
+export interface Clip {
+  /** object URL of the whole video file */
+  src: string
+  duration: number
+  /** the stretch a reel or story plays */
+  start: number
+  length: number
+}
+
+/** One item of the dump: a photo, or a video clip shown by one still frame of it. */
 export interface Photo {
   id: string
   name: string
-  /** object URL of the full image */
+  /** object URL of the full image; for a clip, its poster frame */
   url: string
   /** small JPEG data URL for grids */
   thumb: string
@@ -52,6 +63,8 @@ export interface Photo {
   hasCaptureTime: boolean
   geo?: GeoPoint
   f: Features
+  /** set when this item is a video clip */
+  clip?: Clip
   /** set when the photo is shown turned from how the file stores it */
   upright?: Upright
 }

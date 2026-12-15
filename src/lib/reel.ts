@@ -34,7 +34,8 @@ export function reelShots(chapters: Chapter[], byId: Map<string, Photo>, pairWid
       const b = c.photoIds[i + 1]
       const pa = byId.get(a)
       const pb = b ? byId.get(b) : undefined
-      if (pairWide && pa && pb && isWide(pa) && isWide(pb) && a !== first && b !== last) {
+      // a clip always has the frame to itself
+      if (pairWide && pa && pb && !pa.clip && !pb.clip && isWide(pa) && isWide(pb) && a !== first && b !== last) {
         shots.push([a, b])
         i += 2
       } else {
@@ -55,12 +56,18 @@ export interface Timeline {
   total: number
 }
 
-export function timeline(shots: Shot[]): Timeline {
+/**
+ * When each shot starts and how long it holds. A clip holds for its own
+ * stretch, which is chosen on the same 500 ms beat. Pass `byId` so clips are seen.
+ */
+export function timeline(shots: Shot[], byId?: Map<string, Photo>): Timeline {
   const starts: number[] = []
   const lengths: number[] = []
   let t = 0
   shots.forEach((s, i) => {
-    const len = i === shots.length - 1 ? Math.max(LAST_SHOT_MS, s.length > 1 ? PAIR_MS : 0) : s.length > 1 ? PAIR_MS : SHOT_MS
+    const clip = s.length === 1 ? byId?.get(s[0])?.clip : undefined
+    const own = clip ? Math.max(1000, Math.round((clip.length * 1000) / 500) * 500) : s.length > 1 ? PAIR_MS : SHOT_MS
+    const len = i === shots.length - 1 ? Math.max(LAST_SHOT_MS, own) : own
     starts.push(t)
     lengths.push(len)
     t += len

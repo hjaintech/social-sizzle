@@ -1,6 +1,8 @@
 import type { Timeline } from './reel'
 import type { Framing } from './frame'
 import { REEL_H, REEL_W, canEncodeMp4, encodeMp4 } from './mp4'
+import type { Clip } from '../types'
+import { clipFrames, loadClip, pauseClip, seekClip, syncClip, type ClipFrames } from './clip'
 
 const INK = '#17131c'
 const FONT = "'Bricolage Grotesque', system-ui, sans-serif"
@@ -20,18 +22,25 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
   return hit
 }
 
-type Drawable = CanvasImageSource & { width: number; height: number }
+type Drawable = (CanvasImageSource & { width: number; height: number }) | HTMLVideoElement | OffscreenCanvas
+
+/** A video element's width and height attributes are not its picture size. */
+function sizeOf(img: Drawable): { width: number; height: number } {
+  return img instanceof HTMLVideoElement ? { width: img.videoWidth, height: img.videoHeight } : img
+}
 
 const softCache = new WeakMap<object, HTMLCanvasElement>()
 
-/** A tiny copy of the image; scaled back up it reads as a heavy blur, in every browser. */
+/** A tiny copy of the image; scaled back up it reads as a heavy blur, in every browser. A video's is redrawn every frame. */
 function soft(img: Drawable): HTMLCanvasElement {
   let c = softCache.get(img)
-  if (!c) {
-    c = document.createElement('canvas')
-    const s = 18 / Math.max(img.width, img.height)
-    c.width = Math.max(2, Math.round(img.width * s))
-    c.height = Math.max(2, Math.round(img.height * s))
+  const video = img instanceof HTMLVideoElement
+  if (!c || video) {
+    const { width, height } = sizeOf(img)
+    c ??= document.createElement('canvas')
+    const s = 18 / Math.max(width, height)
+    c.width = Math.max(2, Math.round(width * s))
+    c.height = Math.max(2, Math.round(height * s))
     c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
     softCache.set(img, c)
   }
@@ -44,17 +53,19 @@ function soft(img: Drawable): HTMLCanvasElement {
  * middle of what is shown, for the reel's slow moves. `pan`, from -1 to 1,
  * slides the view across the room that zoom leaves, for a sideways move.
  */
-export function drawFramed(ctx: CanvasRenderingContext2D, img: Drawable, framing: Framing, x: number, y: number, w: number, h: number, zoom = 1, pan = 0) {
+export function drawFramed(ctx: CanvasRenderingContext2D, source: Drawable, framing: Framing, x: number, y: number, w: number, h: number, zoom = 1, pan = 0) {
+  const img = source
+  const { width: iw, height: ih } = sizeOf(source)
   ctx.save()
   ctx.beginPath()
   ctx.rect(x, y, w, h)
   ctx.clip()
   if (framing.mode === 'cover') {
     const c = framing.crop
-    const cw = (c.w * img.width) / zoom
-    const ch = (c.h * img.height) / zoom
-    const cx = (c.x + c.w / 2) * img.width + (pan * (c.w * img.width - cw)) / 2
-    const cy = (c.y + c.h / 2) * img.height
+    const cw = (c.w * iw) / zoom
+    const ch = (c.h * ih) / zoom
+    const cx = (c.x + c.w / 2) * iw + (pan * (c.w * iw - cw)) / 2
+    const cy = (c.y + c.h / 2) * ih
     // the crop is chosen for this box's shape; tiny rounding drift is absorbed by cover scaling
     const scale = Math.max(w / cw, h / ch)
     const sw = w / scale
@@ -68,9 +79,9 @@ export function drawFramed(ctx: CanvasRenderingContext2D, img: Drawable, framing
     ctx.drawImage(fill, x + (w - fill.width * cover) / 2, y + (h - fill.height * cover) / 2, fill.width * cover, fill.height * cover)
     ctx.fillStyle = 'rgba(23, 19, 28, 0.28)'
     ctx.fillRect(x, y, w, h)
-    const s = Math.min(w / img.width, h / img.height) * zoom
-    const dw = img.width * s
-    const dh = img.height * s
+    const s = Math.min(w / iw, h / ih) * zoom
+    const dw = iw * s
+    const dh = ih * s
     ctx.drawImage(img, x + (w - dw) / 2 + (pan * Math.max(0, dw - w)) / 2, y + (h - dh) / 2, dw, dh)
   }
   ctx.restore()
@@ -183,18 +194,27 @@ export function unlockAudio(): AudioContext | null {
 
 const FADE_MS = 320
 
-/** One photo of a reel shot, loaded and framed for its box. */
+/** One photo of a reel shot, loaded and framed for its box. A clip draws from its video, its poster stands in until a frame is ready. */
 export interface ReelPiece {
   img: HTMLImageElement
   framing: Framing
+  clip?: { video: HTMLVideoElement; clip: Clip; frame?: HTMLCanvasElement | OffscreenCanvas }
 }
 
 /**
  * Draws shot `index` at `at` ms into it. A single photo pushes slowly in or out.
  * A split shot stacks two wide photos that drift sideways in opposite directions.
  */
-function drawShot(ctx: CanvasRenderingContext2D, shot: ReelPiece[], index: number, at: number, len: number, w: number, h: number) {
+function drawShot(ctx: CanvasRenderingContext2D, shot: ReelPiece[], index: number, at: number, len: number, w: number, h: number, playing: boolean) {
   const p = Math.max(0, Math.min(1, at / len))
+  const c = shot[0].clip
+  if (shot.length === 1 && c) {
+    // a clip moves by itself: no push in
+    // an export decoding frame by frame hands the frame in; otherwise the video plays
+    const src = c.frame ?? (syncClip(c.video, c.clip, at, playing) ? c.video : shot[0].img)
+    drawFramed(ctx, src, shot[0].framing, 0, 0, w, h)
+    return
+  }
   if (shot.length === 1) {
     const zoom = index % 2 === 0 ? 1 + 0.08 * p : 1.08 - 0.08 * p
     drawFramed(ctx, shot[0].img, shot[0].framing, 0, 0, w, h, zoom)
@@ -211,7 +231,7 @@ function drawShot(ctx: CanvasRenderingContext2D, shot: ReelPiece[], index: numbe
 }
 
 /** Draws the reel at time `t`: each shot moves slowly, with a short dissolve between shots. */
-export function drawReel(ctx: CanvasRenderingContext2D, shots: ReelPiece[][], tl: Timeline, t: number, w: number, h: number, title: string, lines: string[] = []) {
+export function drawReel(ctx: CanvasRenderingContext2D, shots: ReelPiece[][], tl: Timeline, t: number, w: number, h: number, title: string, lines: string[] = [], playing = true) {
   ctx.fillStyle = INK
   ctx.fillRect(0, 0, w, h)
   if (!shots.length) return
@@ -220,13 +240,15 @@ export function drawReel(ctx: CanvasRenderingContext2D, shots: ReelPiece[][], tl
   while (i < shots.length - 1 && time >= tl.starts[i + 1]) i++
   const start = tl.starts[i]
   const length = tl.lengths[i]
-  drawShot(ctx, shots[i], i, time - start, length, w, h)
+  drawShot(ctx, shots[i], i, time - start, length, w, h, playing)
   const left = start + length - time
+  // clips not on screen stay still
+  shots.forEach((s, k) => k !== i && k !== i + 1 && s[0].clip && pauseClip(s[0].clip.video))
   if (i < shots.length - 1 && left < FADE_MS) {
     ctx.globalAlpha = 1 - left / FADE_MS
     ctx.fillStyle = INK
     ctx.fillRect(0, 0, w, h)
-    drawShot(ctx, shots[i + 1], i + 1, -left, tl.lengths[i + 1], w, h)
+    drawShot(ctx, shots[i + 1], i + 1, -left, tl.lengths[i + 1], w, h, playing)
     ctx.globalAlpha = 1
   }
   if (i === 0 && title) {
@@ -284,7 +306,7 @@ export interface ReelFile {
  * before the first await.
  */
 export async function recordReel(
-  shots: Array<Array<{ url: string; framing: Framing }>>,
+  shots: Array<Array<{ url: string; framing: Framing; clip?: Clip }>>,
   tl: Timeline,
   title: string,
   audio: Promise<AudioBuffer | null>,
@@ -300,7 +322,21 @@ export async function recordReel(
       canvas.width = REEL_W
       canvas.height = REEL_H
       const ctx = canvas.getContext('2d')!
-      const blob = await encodeMp4(canvas, tl.total, (t) => drawReel(ctx, pieces, tl, t, REEL_W, REEL_H, title, lines), buffer, onProgress)
+      // clips are stepped frame by frame here, not played
+      const frames = await openFrames(pieces)
+      const blob = await encodeMp4(
+        canvas,
+        tl.total,
+        async (t) => {
+          await stepClips(pieces, tl, t, frames)
+          drawReel(ctx, pieces, tl, t, REEL_W, REEL_H, title, lines, false)
+        },
+        buffer,
+        onProgress,
+      ).finally(() => {
+        closeFrames(frames)
+        stopClips(pieces)
+      })
       void audioContext?.close()
       return { blob, ext: 'mp4', instagramReady: true }
     } catch (e) {
@@ -312,12 +348,56 @@ export async function recordReel(
   return recordLive(shots, tl, title, audio, onProgress, audioContext, lines)
 }
 
-function loadPieces(shots: Array<Array<{ url: string; framing: Framing }>>): Promise<ReelPiece[][]> {
-  return Promise.all(shots.map((s) => Promise.all(s.map(async (p) => ({ img: await loadImage(p.url), framing: p.framing })))))
+/** Loads every shot's photos, and the video of each clip shot. A clip this browser will not play falls back to its still. */
+export function loadPieces(shots: Array<Array<{ url: string; framing: Framing; clip?: Clip }>>): Promise<ReelPiece[][]> {
+  return Promise.all(
+    shots.map((s) =>
+      Promise.all(
+        s.map(async (p) => {
+          const [img, video] = await Promise.all([loadImage(p.url), p.clip ? loadClip(p.clip).catch(() => null) : null])
+          return { img, framing: p.framing, clip: video && p.clip ? { video, clip: p.clip } : undefined }
+        }),
+      ),
+    ),
+  )
+}
+
+/** Stops every clip of a reel, when its preview or export ends. */
+export function stopClips(shots: ReelPiece[][]) {
+  for (const s of shots) for (const p of s) if (p.clip) pauseClip(p.clip.video)
+}
+
+/** Frame-by-frame readers for the clips of an export, one per clip shot. */
+async function openFrames(shots: ReelPiece[][]): Promise<Map<ReelPiece, ClipFrames | null>> {
+  const out = new Map<ReelPiece, ClipFrames | null>()
+  for (const s of shots) if (s.length === 1 && s[0].clip) out.set(s[0], await clipFrames(s[0].clip.clip, REEL_H))
+  return out
+}
+
+function closeFrames(frames: Map<ReelPiece, ClipFrames | null>) {
+  for (const [piece, f] of frames) {
+    f?.close()
+    if (piece.clip) piece.clip.frame = undefined
+  }
+}
+
+/** Before drawing frame `t` of an export: gets each clip on screen to its exact frame. */
+async function stepClips(shots: ReelPiece[][], tl: Timeline, t: number, frames: Map<ReelPiece, ClipFrames | null>) {
+  const time = Math.max(0, Math.min(t, tl.total - 1))
+  let i = 0
+  while (i < shots.length - 1 && time >= tl.starts[i + 1]) i++
+  for (const k of [i, i + 1]) {
+    const piece = shots[k]?.[0]
+    if (!piece?.clip || shots[k].length !== 1) continue
+    const at = time - tl.starts[k]
+    const reader = frames.get(piece)
+    if (reader) piece.clip.frame = (await reader.at(at)) ?? undefined
+    else await seekClip(piece.clip.video, piece.clip.clip, at)
+  }
 }
 
 async function recordLive(
-  shots: Array<Array<{ url: string; framing: Framing }>>,
+  shots: Array<Array<{ url: string; framing: Framing; clip?: Clip }>>,
   tl: Timeline,
   title: string,
   audio: Promise<AudioBuffer | null>,
@@ -368,8 +448,80 @@ async function recordLive(
     recorder.stop()
     await stopped
     source?.stop()
+    stopClips(pieces)
     return { blob: new Blob(chunks, { type: type.mime.split(';')[0] }), ext: type.ext, instagramReady: type.ext === 'mp4' }
   } finally {
     void ac?.close()
+  }
+}
+
+/**
+ * A story frame from a clip: the clip's stretch with the frame's words on top,
+ * at story size. Encoded to MP4 frame by frame where the browser can, else
+ * recorded live. Muted; Instagram adds music.
+ */
+export async function recordStoryClip(posterUrl: string, clip: Clip, framing: Framing, overlay: Overlay, onProgress: (p: number) => void): Promise<{ blob: Blob; ext: string }> {
+  const [[piece]] = await loadPieces([[{ url: posterUrl, framing, clip }]])
+  await document.fonts?.ready
+  const total = Math.max(1000, clip.length * 1000)
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')!
+  const draw = (at: number, playing: boolean) => {
+    ctx.fillStyle = INK
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    const c = piece.clip
+    drawFramed(ctx, c?.frame ?? (c && syncClip(c.video, clip, at, playing) ? c.video : piece.img), framing, 0, 0, canvas.width, canvas.height)
+    drawOverlay(ctx, canvas.width, canvas.height, overlay)
+  }
+  try {
+    if (await canEncodeMp4()) {
+      canvas.width = REEL_W
+      canvas.height = REEL_H
+      const frames = await openFrames([[piece]])
+      try {
+        const blob = await encodeMp4(
+          canvas,
+          total,
+          async (t) => {
+            await stepClips([[piece]], { starts: [0], lengths: [total], total }, t, frames)
+            draw(t, false)
+          },
+          null,
+          onProgress,
+        )
+        return { blob, ext: 'mp4' }
+      } catch (e) {
+        console.warn('MP4 encode failed, recording live instead', e)
+        onProgress(0)
+      } finally {
+        closeFrames(frames)
+      }
+    }
+    const type = reelMime()
+    if (!type) throw new Error('This browser cannot record video.')
+    canvas.width = 720
+    canvas.height = 1280
+    const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: type.mime, videoBitsPerSecond: 5_000_000 })
+    const chunks: Blob[] = []
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data)
+    const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
+    draw(0, true)
+    recorder.start(250)
+    const t0 = performance.now()
+    await new Promise<void>((resolve) => {
+      const tick = () => {
+        const t = performance.now() - t0
+        draw(t, true)
+        onProgress(Math.min(1, t / total))
+        if (t >= total) resolve()
+        else setTimeout(tick, 1000 / 30)
+      }
+      tick()
+    })
+    recorder.stop()
+    await stopped
+    return { blob: new Blob(chunks, { type: type.mime.split(';')[0] }), ext: type.ext }
+  } finally {
+    if (piece.clip) pauseClip(piece.clip.video)
   }
 }
